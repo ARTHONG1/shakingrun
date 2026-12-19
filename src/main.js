@@ -1,0 +1,200 @@
+import * as THREE from 'three';
+import { installAtmosphereFog, SUN_DIR, PALETTE } from './world/atmosphere.js';
+import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terrain.js';
+import { buildSky } from './world/sky.js';
+import { buildProps } from './world/props.js';
+import { Runners } from './runners.js';
+import { RaceSim, TEAMS } from './sim.js';
+import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
+import { Dust, buildWindSand } from './particles.js';
+import { Post } from './post.js';
+import { HUD } from './hud.js';
+import * as audio from './audio.js';
+
+// 반드시 재질이 컴파일되기 전에 안개 셰이더를 교체한다.
+installAtmosphereFog();
+
+const params = new URLSearchParams(location.search);
+const PLAYER_COUNT = +(params.get('n') || 24);
+const TEAM_COUNT = +(params.get('teams') || 4);
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(PALETTE.fogFar.clone(), 0.0016);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.3, 6000);
+
+// --- 빛: 낮게 깔린 노을 태양 + 보라/주황 반구광
+const sun = new THREE.DirectionalLight(new THREE.Color('#ffb27a'), 3.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 600 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(new THREE.Color('#8f6fb0'), new THREE.Color('#c0703e'), 0.9));
+
+// --- 세계
+const t0 = performance.now();
+const track = new Track();
+const heightFn = makeHeightFn(track);
+scene.add(buildTerrain(track, heightFn));
+scene.add(buildTrackMesh(track));
+const sky = buildSky();
+scene.add(sky.mesh);
+const props = buildProps(track, heightFn);
+scene.add(props.group);
+const fires = [];
+props.group.traverse((o) => { if (o.userData.flicker) fires.push(o); });
+console.log(`[world] built in ${(performance.now() - t0).toFixed(0)}ms, track ${track.length.toFixed(0)}m`);
+
+// --- 선수
+const sim = new RaceSim(track, heightFn, PLAYER_COUNT, TEAM_COUNT);
+const runners = new Runners(PLAYER_COUNT);
+runners.setColors(sim.players);
+scene.add(runners.group);
+
+const director = new CameraDirector(camera, sim, heightFn);
+const dust = new Dust(4000);
+scene.add(dust.points);
+const wind = buildWindSand(2500);
+scene.add(wind.points);
+
+const post = new Post(renderer, scene, camera);
+const hud = new HUD(sim, TEAMS);
+
+// --- 화면 크기와 품질
+let quality = 1; // 1 → 0.85 → 0.7 → 0.55 (해상도 비율)
+const maxPR = Math.min(devicePixelRatio, 2);
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = maxPR * quality;
+  renderer.setPixelRatio(pr);
+  renderer.setSize(w, h, false);
+  post.setSize(w, h, pr);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  wind.uniforms.uScale.value = (h * pr) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  dust.mat.uniforms.uScale && (dust.mat.uniforms.uScale.value = wind.uniforms.uScale.value);
+}
+addEventListener('resize', resize);
+resize();
+
+// 적응형 품질: 2초 평균 fps가 낮으면 해상도부터, 그다음 그림자/블룸을 줄인다.
+let fpsAcc = 0, fpsN = 0, fpsT = 0, lowStreak = 0, fps = 60;
+function adapt(dt) {
+  fpsAcc += dt; fpsN++; fpsT += dt;
+  if (fpsT < 2) return;
+  fps = fpsN / fpsAcc;
+  fpsAcc = 0; fpsN = 0; fpsT = 0;
+  if (fps < 45) lowStreak++; else lowStreak = 0;
+  if (lowStreak >= 1) {
+    lowStreak = 0;
+    if (quality > 0.56) { quality = Math.max(0.55, quality - 0.15); resize(); }
+    else if (renderer.shadowMap.enabled && sun.shadow.mapSize.x > 1024) {
+      sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    } else if (post.bloom.enabled) post.bloom.enabled = false;
+  }
+}
+
+// --- 이벤트 연결
+let lastState = sim.state, lastCount = -1, introTimer = 0, autoStart = true;
+director.onCut = () => audio.whoosh();
+hud.onShot = (k) => (k === 'auto' ? (director.auto = true) : director.manual(k));
+
+function startRace() {
+  audio.startAudio();
+  if (sim.state === 'intro') sim.startCountdown();
+}
+function resetRace() {
+  sim.reset();
+  director.auto = true;
+  introTimer = 0;
+  autoStart = false;
+}
+hud.onStart = startRace;
+hud.onReset = resetRace;
+hud.onMute = () => audio.toggleMute();
+hud.onEnter = () => { audio.startAudio(); audio.setMusicState('intro'); };
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
+  else if (k === 'r') resetRace();
+  else if (k === 'a') { director.auto = true; }
+  else if (k === 'm') hud.setMuted(audio.toggleMute());
+  else if (k === 'h') hud.toggle();
+  else if (/^[1-9]$/.test(k) && SHOT_KEYS[+k - 1]) director.manual(SHOT_KEYS[+k - 1]);
+});
+
+// --- 메인 루프
+const tmp = new THREE.Vector3();
+let time = 0, last = performance.now();
+function frame(now = performance.now()) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(Math.max(0, now - last) / 1000, 1 / 20);
+  last = now;
+  time += dt;
+
+  if (sim.state === 'intro' && autoStart && hud.entered) {
+    introTimer += dt;
+    if (introTimer > 8) startRace();
+  }
+
+  sim.update(dt);
+  runners.update(sim.players, time);
+  director.update(dt, time);
+
+  // 상태 전환 효과음과 음악
+  if (sim.state === 'countdown' && sim.countdown !== lastCount) {
+    lastCount = sim.countdown;
+    if (lastCount >= 1) audio.beep(false);
+    else audio.beep(true);
+  }
+  const musicState = sim.state === 'race' ? (sim.fever ? 'fever' : 'race') : sim.state;
+  if (musicState !== lastState) {
+    if (musicState === 'finish') audio.fanfare();
+    if (musicState === 'intro') lastCount = -1;
+    audio.setMusicState(musicState);
+    lastState = musicState;
+  }
+
+  // 발밑 모래 먼지
+  for (const p of sim.players) {
+    if (p.speed > 1.5 && Math.random() < dt * p.speed * 1.4) {
+      const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
+      dust.emit(p.x - sy * 0.3, p.y + 0.08, p.z - cy * 0.3, -sy * p.speed * 0.15, -cy * p.speed * 0.15, 1, 0.35 + p.speed * 0.03);
+    }
+  }
+  dust.update(dt);
+
+  // 그림자 카메라는 선두 무리를 따라간다
+  director.pack(tmp, 8);
+  sun.target.position.copy(tmp);
+  sun.position.copy(tmp).addScaledVector(SUN_DIR, 250);
+  // 그림자 텍셀 단위로 맞춰 흔들림 방지
+  sun.target.updateMatrixWorld();
+
+  if (props.flags.userData.time) props.flags.userData.time.value = time;
+  sky.uniforms.uTime.value = time;
+  wind.uniforms.uTime.value = time;
+  wind.uniforms.uCam.value.copy(camera.position);
+  for (let i = 0; i < fires.length; i++) {
+    const f = 1 + Math.sin(time * 17 + i * 3) * 0.08 + Math.sin(time * 29 + i) * 0.06;
+    fires[i].scale.set(f, f * 1.15, f);
+  }
+  sky.mesh.position.copy(camera.position);
+
+  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0);
+  hud.update(dt, director, SHOTS, fps, quality);
+  adapt(dt);
+}
+frame();
+
+window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get fps() { return fps; }, get quality() { return quality; } };

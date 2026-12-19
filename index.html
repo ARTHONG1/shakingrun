@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>흔들흔들 달리기 · 노을 사막</title>
+<style>
+  :root { --sun: #ffb067; --sun2: #ff6f4e; --ink: #fff6ea; --glass: rgba(30, 14, 36, 0.38); --line: rgba(255, 214, 170, 0.22); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1022; color: var(--ink);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+  canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity .4s; }
+  #hud.hidden { opacity: 0; }
+  .glass { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px) saturate(1.3);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3); border-radius: 18px; box-shadow: 0 10px 40px rgba(20, 0, 20, .35); }
+
+  /* 상단 중앙: 타이틀 + 타이머 */
+  #top { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 10px 26px 12px; text-align: center; min-width: 260px; }
+  #title { font-size: 13px; letter-spacing: .35em; opacity: .8; font-weight: 700; }
+  #timer { font-size: 54px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; margin-top: 4px;
+    background: linear-gradient(180deg, #fff, #ffd08a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #timer.hot { background: linear-gradient(180deg, #fff2a8, #ff5a3c); -webkit-background-clip: text; background-clip: text; animation: pulse .5s infinite alternate; }
+  #timerTrack { height: 4px; border-radius: 4px; background: rgba(255,255,255,.12); margin-top: 8px; overflow: hidden; }
+  #timerBar { height: 100%; background: linear-gradient(90deg, var(--sun2), var(--sun)); transform-origin: left; }
+  #stateLabel { font-size: 13px; margin-top: 6px; opacity: .85; }
+
+  /* 왼쪽: 개인 순위 */
+  #left { position: absolute; top: 18px; left: 18px; width: 250px; padding: 14px 14px 10px; }
+  h3 { margin: 0 0 10px; font-size: 12px; letter-spacing: .25em; opacity: .7; font-weight: 700; }
+  #board { position: relative; height: 272px; }
+  .row { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+    border-radius: 10px; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; font-size: 15px; }
+  .row:nth-child(n) { background: rgba(255,255,255,.04); }
+  .row .rk { width: 20px; font-weight: 900; text-align: center; opacity: .9; font-variant-numeric: tabular-nums; }
+  .row .dot, .team .dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 10px currentColor; flex: none; }
+  .row .nm { flex: 1; font-weight: 700; }
+  .row .m { font-size: 12px; opacity: .75; font-variant-numeric: tabular-nums; }
+  .row.glow { background: rgba(255, 190, 100, .28); }
+
+  /* 오른쪽: 팀 합계 */
+  #right { position: absolute; top: 18px; right: 18px; width: 230px; padding: 14px; }
+  .team { margin-bottom: 10px; }
+  .team .tl { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .team b { margin-left: auto; font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
+  .tb { height: 6px; border-radius: 6px; background: rgba(255,255,255,.1); margin-top: 5px; overflow: hidden; }
+  .tb i { display: block; height: 100%; transform-origin: left; transition: transform .5s; border-radius: 6px; }
+
+  /* 하단: 카메라 + 조작 */
+  #bottom { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 8px 10px; pointer-events: auto; }
+  #bottom button { pointer-events: auto; border: 0; border-radius: 12px; padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 700;
+    color: var(--ink); background: rgba(255,255,255,.08); cursor: pointer; transition: background .2s, transform .1s; }
+  #bottom button:hover { background: rgba(255,255,255,.18); }
+  #bottom button:active { transform: scale(.96); }
+  #bottom button.on { background: linear-gradient(135deg, var(--sun2), var(--sun)); color: #2a1020; }
+  #btnStart { background: linear-gradient(135deg, var(--sun2), var(--sun)) !important; color: #2a1020 !important; }
+  #shots { display: flex; gap: 4px; }
+  .sep { width: 1px; height: 26px; background: var(--line); }
+  #shotLabel { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 700; padding: 7px 16px; }
+  #shotLabel.flash { animation: flash .6s; }
+  #stats { position: absolute; bottom: 22px; right: 22px; font-size: 11px; opacity: .55; font-variant-numeric: tabular-nums; }
+
+  /* 카운트다운 */
+  #countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0); font-size: 220px; font-weight: 900;
+    color: #fff; text-shadow: 0 0 40px rgba(255, 160, 80, .9), 0 8px 0 rgba(120, 30, 40, .6); opacity: 0; }
+  #countdown.pop { animation: pop .95s cubic-bezier(.2,1.4,.3,1) forwards; }
+  #countdown.go { color: #ffe27a; font-size: 240px; }
+
+  /* 피버 */
+  #fever { position: absolute; top: 140px; left: 50%; transform: translateX(-50%) scale(.6); opacity: 0; transition: .35s cubic-bezier(.2,1.4,.3,1);
+    font-size: 34px; font-weight: 900; letter-spacing: .12em; padding: 6px 24px; border-radius: 99px;
+    background: linear-gradient(90deg, #ff3d6e, #ffb02e, #ff3d6e); background-size: 200% 100%; animation: slide 1s linear infinite; color: #fff;
+    text-shadow: 0 2px 0 rgba(0,0,0,.25); box-shadow: 0 0 40px rgba(255, 90, 60, .7); }
+  #fever.show { opacity: 1; transform: translateX(-50%) scale(1); }
+
+  /* 시상대 */
+  #podium { position: absolute; left: 50%; bottom: 90px; transform: translate(-50%, 30px); opacity: 0; transition: .7s cubic-bezier(.2,1,.3,1); text-align: center; padding: 18px 30px 14px; }
+  #podium.show { opacity: 1; transform: translate(-50%, 0); }
+  #podium h2 { margin: 0 0 14px; font-size: 24px; }
+  #podium p { margin: 12px 0 0; font-size: 12px; opacity: .6; }
+  .pods { display: flex; align-items: flex-end; gap: 12px; }
+  .pl { width: 140px; }
+  .pn { font-size: 20px; font-weight: 900; color: var(--c); text-shadow: 0 0 18px var(--c); filter: brightness(1.3); }
+  .pm { font-size: 12px; opacity: .75; margin: 2px 0 6px; }
+  .ped { border-radius: 12px 12px 0 0; font-size: 30px; font-weight: 900; display: grid; place-items: center; color: #2a1020;
+    background: linear-gradient(180deg, #ffe3a1, #e9a15f); }
+  .p1 .ped { height: 110px; background: linear-gradient(180deg, #fff3b0, #f6b73c); }
+  .p2 .ped { height: 80px; background: linear-gradient(180deg, #f2f2f6, #b4b7c6); }
+  .p3 .ped { height: 60px; background: linear-gradient(180deg, #ffd1a8, #c27a45); }
+
+  /* 시작 화면 */
+  #gate { position: fixed; inset: 0; display: grid; place-items: center; cursor: pointer; transition: opacity .8s; z-index: 5;
+    background: radial-gradient(ellipse at 50% 60%, rgba(40, 10, 30, .15), rgba(20, 6, 24, .7)); }
+  #gate.gone { opacity: 0; pointer-events: none; }
+  #gate .card { text-align: center; padding: 34px 54px; }
+  #gate h1 { margin: 0; font-size: 64px; font-weight: 900; letter-spacing: -.02em;
+    background: linear-gradient(180deg, #fff6d8, #ff9a52 70%, #ff5d73); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(255, 120, 60, .5)); }
+  #gate .sub { margin-top: 8px; font-size: 15px; letter-spacing: .4em; opacity: .8; }
+  #gate .cta { margin-top: 28px; font-size: 16px; font-weight: 700; animation: pulse 1.2s infinite alternate; }
+  #gate .keys { margin-top: 18px; font-size: 12px; opacity: .55; line-height: 1.8; }
+  kbd { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.14); font-family: inherit; }
+
+  #hud[data-state="finish"] #left, #hud[data-state="finish"] #right { opacity: .5; }
+
+  @keyframes pop { 0% { transform: translate(-50%,-50%) scale(2.2); opacity: 0; } 25% { transform: translate(-50%,-50%) scale(1); opacity: 1; }
+    80% { opacity: 1; } 100% { transform: translate(-50%,-50%) scale(.8); opacity: 0; } }
+  @keyframes pulse { from { opacity: .65; } to { opacity: 1; } }
+  @keyframes flash { 0% { background: rgba(255, 176, 103, .6); } 100% { background: var(--glass); } }
+  @keyframes slide { to { background-position: -200% 0; } }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <div id="top" class="glass">
+    <div id="title">흔들흔들 달리기 · 노을 사막</div>
+    <div id="timer">60</div>
+    <div id="timerTrack"><div id="timerBar"></div></div>
+    <div id="stateLabel"></div>
+  </div>
+  <div id="left" class="glass"><h3>개인 순위</h3><div id="board"></div></div>
+  <div id="right" class="glass"><h3>팀 합계</h3><div id="teams"></div></div>
+  <div id="countdown"></div>
+  <div id="fever">🔥 피버 타임 ×2 🔥</div>
+  <div id="podium" class="glass"></div>
+  <div id="shotLabel" class="glass"></div>
+  <div id="bottom" class="glass">
+    <button id="btnStart">▶ 출발 <kbd>Space</kbd></button>
+    <button id="btnReset">↺ 다시 <kbd>R</kbd></button>
+    <span class="sep"></span>
+    <div id="shots">
+      <button data-shot="auto">자동 <kbd>A</kbd></button>
+      <button data-shot="orbit">오프닝 <kbd>1</kbd></button>
+      <button data-shot="chase">추격 <kbd>2</kbd></button>
+      <button data-shot="side">측면 <kbd>3</kbd></button>
+      <button data-shot="fpv">FPV <kbd>4</kbd></button>
+      <button data-shot="top">탑뷰 <kbd>5</kbd></button>
+      <button data-shot="front">정면 <kbd>6</kbd></button>
+      <button data-shot="crane">크레인 <kbd>7</kbd></button>
+    </div>
+    <span class="sep"></span>
+    <button id="btnMute">🔊 소리 끄기</button>
+  </div>
+  <div id="stats"></div>
+</div>
+
+<div id="gate">
+  <div class="card">
+    <h1>흔들흔들 달리기</h1>
+    <div class="sub">DESERT SUNSET RACE</div>
+    <div class="cta">화면을 클릭하면 경기장이 열립니다</div>
+    <div class="keys"><kbd>Space</kbd> 출발 · <kbd>R</kbd> 다시 · <kbd>A</kbd> 자동 카메라 · <kbd>1</kbd>–<kbd>7</kbd> 카메라 · <kbd>M</kbd> 소리 · <kbd>H</kbd> 화면 정보 숨기기</div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,213 @@
+import * as THREE from 'three';
+
+// 기본 도형만으로 만든 러너. 부위별 InstancedMesh에 매 프레임 관절 행렬을 계산해 넣는다.
+// 러너 로컬 좌표: +z = 진행 방향, +y = 위.
+
+const SKIN = ['#f2c7a5', '#e0a47e', '#c98a62', '#a86b45', '#f5d3b8', '#8d5a3b'].map((c) => new THREE.Color(c));
+
+function capsuleDown(r, len, seg = 8) {
+  // 위쪽 끝이 원점(관절)에 오도록 아래로 늘어진 캡슐
+  const g = new THREE.CapsuleGeometry(r, len, 4, seg);
+  g.translate(0, -len / 2, 0);
+  return g;
+}
+
+const DIM = {
+  hip: 0.95,
+  thigh: 0.44, shin: 0.43,
+  upper: 0.29, fore: 0.27,
+  shoulderY: 0.6, shoulderX: 0.25,
+  hipX: 0.11,
+};
+
+export class Runners {
+  constructor(count) {
+    this.count = count;
+    this.group = new THREE.Group();
+    this.group.name = 'runners';
+    const std = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0, ...opts });
+    const mk = (geo, mat, n) => {
+      const m = new THREE.InstancedMesh(geo, mat, n);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(m);
+      return m;
+    };
+    const torsoGeo = new THREE.CapsuleGeometry(0.2, 0.34, 4, 10);
+    torsoGeo.scale(1.05, 1, 0.72);
+    torsoGeo.translate(0, 0.34, 0);
+    const headGeo = new THREE.SphereGeometry(0.19, 16, 12);
+    headGeo.scale(1, 1.08, 1.02);
+    const bandGeo = new THREE.CylinderGeometry(0.198, 0.198, 0.06, 18, 1, true);
+    const shortsGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.22, 12);
+    shortsGeo.scale(1, 1, 0.75);
+    const shoeGeo = new THREE.BoxGeometry(0.13, 0.09, 0.27);
+    shoeGeo.translate(0, -0.03, 0.05);
+    const numGeo = new THREE.PlaneGeometry(0.2, 0.15);
+
+    this.torso = mk(torsoGeo, std({}), count);
+    this.head = mk(headGeo, std({ roughness: 0.55 }), count);
+    this.band = mk(bandGeo, std({ side: THREE.DoubleSide, emissive: new THREE.Color('#000000') }), count);
+    this.shorts = mk(shortsGeo, std({ color: '#1d1b2b' }), count);
+    this.upper = mk(capsuleDown(0.065, DIM.upper - 0.13), std({}), count * 2);
+    this.fore = mk(capsuleDown(0.055, DIM.fore - 0.11), std({}), count * 2);
+    this.thigh = mk(capsuleDown(0.085, DIM.thigh - 0.17), std({ color: '#1d1b2b' }), count * 2);
+    this.shin = mk(capsuleDown(0.065, DIM.shin - 0.13), std({}), count * 2);
+    this.shoe = mk(shoeGeo, std({ color: '#f4f1ea', roughness: 0.5 }), count * 2);
+    this.bib = mk(numGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, side: THREE.DoubleSide }), count);
+    this.bib.castShadow = false;
+
+    // 발밑 팀 색 링: 드론 시점에서 팀을 알아보기 위함
+    const ringGeo = new THREE.RingGeometry(0.55, 0.78, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ring = new THREE.InstancedMesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+      count
+    );
+    this.ring.frustumCulled = false;
+    this.ring.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.ring);
+
+    this._m = new THREE.Matrix4();
+    this._root = new THREE.Matrix4();
+    this._a = new THREE.Matrix4();
+    this._b = new THREE.Matrix4();
+    this._c = new THREE.Matrix4();
+    this._t = new THREE.Matrix4();
+    this._r = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._v = new THREE.Vector3();
+    this._s = new THREE.Vector3(1, 1, 1);
+  }
+
+  /** 러너별 색 지정 */
+  setColors(players) {
+    const c = new THREE.Color();
+    players.forEach((p, i) => {
+      const team = p.color;
+      const skin = SKIN[p.skin % SKIN.length];
+      this.torso.setColorAt(i, team);
+      c.copy(team).multiplyScalar(1.6);
+      this.band.setColorAt(i, c);
+      this.head.setColorAt(i, skin);
+      this.bib.setColorAt(i, c.setRGB(1, 1, 1));
+      c.copy(team).multiplyScalar(2.4);
+      this.ring.setColorAt(i, c);
+      for (let k = 0; k < 2; k++) {
+        this.upper.setColorAt(i * 2 + k, team);
+        this.fore.setColorAt(i * 2 + k, skin);
+        this.shin.setColorAt(i * 2 + k, skin);
+      }
+    });
+    for (const m of [this.torso, this.band, this.head, this.upper, this.fore, this.shin, this.ring, this.bib]) {
+      m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /**
+   * r: {x,y,z, yaw, phase, speed(m/s), pose: 'idle'|'run'|'win'|'ready', t}
+   */
+  update(list, time) {
+    const { _root, _a, _b, _c, _t, _r, _m, _v, _q, _s } = this;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      const run = r.pose === 'run' ? Math.min(1, r.speed / 6) : 0;
+      const ph = r.phase;
+      const bob = run * Math.abs(Math.sin(ph)) * 0.09 + (r.pose === 'idle' ? Math.sin(time * 2 + i) * 0.01 : 0);
+      const lean = r.pose === 'ready' ? 0.35 : run * (0.16 + Math.min(0.12, r.speed * 0.006));
+
+      // 루트: 위치 → 방향 → 상하 흔들림 → 기울기
+      _root.makeRotationY(r.yaw);
+      _root.setPosition(r.x, r.y + bob - run * 0.04 - (r.pose === 'ready' ? 0.12 : 0), r.z);
+
+      // 골반
+      _t.makeTranslation(0, DIM.hip, 0);
+      const pelvis = _a.multiplyMatrices(_root, _t);
+      // 반동: 골반 회전
+      _r.makeRotationY(Math.sin(ph) * 0.18 * run);
+      pelvis.multiply(_r);
+
+      // 반바지
+      _m.copy(pelvis).multiply(_t.makeTranslation(0, -0.02, 0));
+      this.shorts.setMatrixAt(i, _m);
+
+      // 몸통(기울기 적용)
+      const chest = _b.copy(pelvis).multiply(_r.makeRotationX(lean)).multiply(_t.makeRotationY(-Math.sin(ph) * 0.3 * run));
+      _m.copy(chest).multiply(_t.makeTranslation(0, 0.02, 0));
+      this.torso.setMatrixAt(i, _m);
+      // 등번호판(가슴 앞)
+      _m.copy(chest).multiply(_t.makeTranslation(0, 0.4, 0.152));
+      this.bib.setMatrixAt(i, _m);
+
+      // 머리
+      const nod = r.pose === 'win' ? -0.35 : -lean * 0.6;
+      _m.copy(chest).multiply(_t.makeTranslation(0, 0.86, 0.02)).multiply(_r.makeRotationX(nod));
+      this.head.setMatrixAt(i, _m);
+      _m.multiply(_t.makeTranslation(0, 0.07, 0));
+      this.band.setMatrixAt(i, _m);
+
+      // 팔
+      for (let k = 0; k < 2; k++) {
+        const side = k === 0 ? -1 : 1;
+        const legPh = ph + (k === 0 ? 0 : Math.PI);
+        let sw, elbow, spread;
+        if (r.pose === 'win') {
+          sw = -2.7 + Math.sin(time * 6 + k) * 0.15; elbow = -0.3; spread = 0.35;
+        } else if (r.pose === 'ready') {
+          sw = side * 0.5; elbow = -1.4; spread = 0.12;
+        } else {
+          // 팔은 같은 쪽 다리와 반대로 흔든다
+          sw = Math.sin(legPh) * 1.0 * run + Math.sin(time * 1.5 + i) * 0.03 * (1 - run);
+          elbow = -0.25 - 1.15 * run;
+          spread = 0.12 + 0.05 * run;
+        }
+        _m.copy(chest)
+          .multiply(_t.makeTranslation(side * DIM.shoulderX, DIM.shoulderY, 0))
+          .multiply(_r.makeRotationZ(side * spread))
+          .multiply(_c.makeRotationX(sw));
+        this.upper.setMatrixAt(i * 2 + k, _m);
+        _m.multiply(_t.makeTranslation(0, -DIM.upper + 0.03, 0)).multiply(_r.makeRotationX(elbow));
+        this.fore.setMatrixAt(i * 2 + k, _m);
+      }
+
+      // 다리
+      for (let k = 0; k < 2; k++) {
+        const side = k === 0 ? -1 : 1;
+        const lp = ph + (k === 0 ? Math.PI : 0);
+        let hipA, knee, ankle;
+        if (r.pose === 'ready') {
+          hipA = k === 0 ? -0.7 : 0.35; knee = k === 0 ? 0.9 : 0.5; ankle = -0.2;
+        } else if (r.pose === 'win') {
+          const j = Math.max(0, Math.sin(time * 5 + k * 3.14)) * 0.4;
+          hipA = -j; knee = j * 1.6; ankle = 0;
+        } else {
+          hipA = -Math.sin(lp) * 0.85 * run;
+          // 다리를 뒤로 찰 때 무릎이 가장 많이 굽는다
+          const back = Math.max(0, Math.sin(lp - 0.6));
+          knee = 0.08 + run * (0.25 + 1.35 * back * back);
+          ankle = -0.25 * run * Math.cos(lp);
+        }
+        _m.copy(pelvis)
+          .multiply(_t.makeTranslation(side * DIM.hipX, -0.04, 0))
+          .multiply(_r.makeRotationX(hipA));
+        this.thigh.setMatrixAt(i * 2 + k, _m);
+        _m.multiply(_t.makeTranslation(0, -DIM.thigh + 0.04, 0)).multiply(_r.makeRotationX(knee));
+        this.shin.setMatrixAt(i * 2 + k, _m);
+        _m.multiply(_t.makeTranslation(0, -DIM.shin + 0.02, 0)).multiply(_r.makeRotationX(-knee - hipA + ankle));
+        this.shoe.setMatrixAt(i * 2 + k, _m);
+      }
+
+      // 발밑 링(지면에 고정, 기울기 없이)
+      _v.set(r.x, r.y + 0.05, r.z);
+      const ringScale = 1 + (r.glow || 0) * 0.6;
+      _m.compose(_v, _q.identity(), _s.set(ringScale, 1, ringScale));
+      this.ring.setMatrixAt(i, _m);
+    }
+    for (const m of [this.torso, this.head, this.band, this.shorts, this.upper, this.fore, this.thigh, this.shin, this.shoe, this.ring, this.bib]) {
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
