@@ -61,16 +61,16 @@ const GradeShader = {
       col.b = texture2D(tDiffuse, vUv - c * ca).b;
       // 리프트·감마·게인: 그림자는 보랏빛, 하이라이트는 금빛
       float l = dot(col, vec3(0.299,0.587,0.114));
-      col += vec3(0.035, 0.0, 0.05) * (1.0 - l) * (1.0 - l);
+      col += vec3(0.02, 0.0, 0.03) * (1.0 - l) * (1.0 - l);
       col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), smoothstep(0.3, 1.0, l));
-      col = mix(vec3(l), col, 1.12); // 채도 약간
-      col = (col - 0.5) * 1.04 + 0.5;
+      col = mix(vec3(l), col, 0.96); // 노을의 과포화를 살짝 눌러준다
+      col = (col - 0.5) * 1.02 + 0.5;
       // 비네트
-      col *= 1.0 - smoothstep(0.25, 1.1, r2) * (0.55 + uFever * 0.2);
+      col *= 1.0 - smoothstep(0.3, 1.2, r2) * (0.3 + uFever * 0.2);
       col += vec3(0.25, 0.04, 0.0) * uFever * smoothstep(0.3, 1.0, r2) * (0.6 + 0.4 * sin(uTime * 8.0));
       // 필름 그레인
       float g = fract(sin(dot(vUv * vec2(1920.0,1080.0) + uTime * 61.0, vec2(12.9898,78.233))) * 43758.5453);
-      col += (g - 0.5) * 0.035;
+      col += (g - 0.5) * 0.03 * smoothstep(0.0, 0.35, l);
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`,
 };
@@ -84,7 +84,7 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
     this.god = new ShaderPass(GodRayShader);
     this.composer.addPass(this.god);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.6, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.5, 0.55, 1.15);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);

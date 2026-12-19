@@ -143,9 +143,9 @@ export class CameraDirector {
         _tp.y = _p.y + 1.6 + Math.sin(T * 1.3) * 0.5;
         track.sample(s + 14, _tl);
         _tl.addScaledVector(_r, weave * 0.3);
-        _tl.y += 1.0;
-        targetRoll = -Math.cos(T * 0.9) * 0.28;
-        follow = 7; lookFollow = 9; fov = 72;
+        _tl.y += 2.4;
+        targetRoll = -Math.cos(T * 0.9) * 0.24;
+        follow = 7; lookFollow = 9; fov = 62;
         break;
       }
       case 'top': {
@@ -173,8 +173,8 @@ export class CameraDirector {
         const a = T * 0.35;
         const R = lerp(14, 5.5, smoothstep(0, 4, T));
         _tp.set(w.x + Math.cos(a) * R, w.y + lerp(9, 2.2, smoothstep(0, 4, T)), w.z + Math.sin(a) * R);
-        _tl.set(w.x, w.y + 1.3, w.z);
-        follow = 2; lookFollow = 5; fov = 38;
+        _tl.set(w.x, w.y + 0.6, w.z);
+        follow = 2; lookFollow = 5; fov = 42;
         break;
       }
     }

@@ -47,11 +47,21 @@ export class Runners {
     shoeGeo.translate(0, -0.03, 0.05);
     const numGeo = new THREE.PlaneGeometry(0.2, 0.15);
 
-    this.torso = mk(torsoGeo, std({}), count);
+    // 팀 색 파트는 인스턴스 색으로 은은한 자체발광 + 가장자리 림을 넣어 역광에서도 팀이 보이게 한다
+    const teamStd = () => {
+      const m = std({});
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5);
+          totalEmissiveRadiance += vColor.rgb * (0.22 + 0.9 * rim);`);
+      };
+      return m;
+    };
+    this.torso = mk(torsoGeo, teamStd(), count);
     this.head = mk(headGeo, std({ roughness: 0.55 }), count);
     this.band = mk(bandGeo, std({ side: THREE.DoubleSide, emissive: new THREE.Color('#000000') }), count);
     this.shorts = mk(shortsGeo, std({ color: '#1d1b2b' }), count);
-    this.upper = mk(capsuleDown(0.065, DIM.upper - 0.13), std({}), count * 2);
+    this.upper = mk(capsuleDown(0.065, DIM.upper - 0.13), teamStd(), count * 2);
     this.fore = mk(capsuleDown(0.055, DIM.fore - 0.11), std({}), count * 2);
     this.thigh = mk(capsuleDown(0.085, DIM.thigh - 0.17), std({ color: '#1d1b2b' }), count * 2);
     this.shin = mk(capsuleDown(0.065, DIM.shin - 0.13), std({}), count * 2);
@@ -64,7 +74,7 @@ export class Runners {
     ringGeo.rotateX(-Math.PI / 2);
     this.ring = new THREE.InstancedMesh(
       ringGeo,
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
       count
     );
     this.ring.frustumCulled = false;
@@ -94,8 +104,7 @@ export class Runners {
       this.band.setColorAt(i, c);
       this.head.setColorAt(i, skin);
       this.bib.setColorAt(i, c.setRGB(1, 1, 1));
-      c.copy(team).multiplyScalar(2.4);
-      this.ring.setColorAt(i, c);
+      this.ring.setColorAt(i, team);
       for (let k = 0; k < 2; k++) {
         this.upper.setColorAt(i * 2 + k, team);
         this.fore.setColorAt(i * 2 + k, skin);

@@ -253,7 +253,7 @@ export function buildTrackMesh(track) {
   const row = across + 1;
   for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) {
     const a = i * row + j, b = a + row;
-    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    idx.push(a, a + 1, b, a + 1, b + 1, b); // 윗면이 하늘을 향하도록
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
@@ -272,9 +272,9 @@ export function buildTrackMesh(track) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float lat = vTrack.x, s = vTrack.y, al = abs(lat);
-        vec3 clay = vec3(0.50, 0.15, 0.07);
-        vec3 clay2 = vec3(0.40, 0.11, 0.05);
-        vec3 sand = vec3(0.70, 0.33, 0.15);
+        vec3 clay = vec3(0.62, 0.24, 0.12);
+        vec3 clay2 = vec3(0.52, 0.19, 0.09);
+        vec3 sand = vec3(0.78, 0.45, 0.24);
         float g = sNoise(vTrackW.xz * 4.0) * 0.6 + sNoise(vTrackW.xz * 19.0) * 0.4;
         vec3 c = mix(clay2, clay, g);
         // 발자국에 다져진 가운데 부분

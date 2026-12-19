@@ -202,7 +202,7 @@ export class RaceSim {
       track.sample(this.sCenter(p), _p, _t, _r);
       p.x = _p.x + _r.x * p.lat;
       p.z = _p.z + _r.z * p.lat;
-      p.y = this.heightFn(p.x, p.z) + 0.05;
+      p.y = _p.y + 0.0; // 경주로 표면 높이(중심선 기준)
       const targetYaw = Math.atan2(_t.x, _t.z);
       if (p.pose === 'win' && this.state === 'finish') {
         p.yaw += dt * 1.2; // 제자리에서 빙글

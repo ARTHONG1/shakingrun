@@ -46,9 +46,9 @@ export function buildSky() {
         col = mix(col, uZenith, smoothstep(0.22, 0.85, y));
         // 태양 주변의 넓은 빛무리
         float az = pow(sd, 3.0);
-        col += uGlow * (pow(sd, 8.0) * 1.1 + az * 0.35) * (1.0 - smoothstep(0.0, 0.6, y) * 0.6);
+        col += uGlow * (pow(sd, 8.0) * 0.75 + az * 0.3) * (1.0 - smoothstep(0.0, 0.6, y) * 0.6);
         // 수평선 띠
-        col += uHorizon * exp(-abs(y) * 22.0) * 0.45;
+        col += uHorizon * exp(-abs(y) * 9.0) * 0.35; // 넓은 황금 띠
         // 수평선 근처는 지형 안개와 같은 색으로 녹여 이음새를 없앤다
         vec3 fogc = mix(uFog, uFogAway, pow(max(-dot(d, uSun), 0.0), 2.0) * 0.55);
         fogc = mix(fogc, uFogSun * 1.6, pow(sd, 5.0));
@@ -70,8 +70,8 @@ export function buildSky() {
         }
         // 태양 원반(HDR → 블룸)
         float disk = smoothstep(0.99935, 0.99965, sd);
-        col += uSunC * disk * 14.0;
-        col += uSunC * pow(sd, 400.0) * 3.0;
+        col += uSunC * disk * 5.0;
+        col += uSunC * pow(sd, 400.0) * 1.2;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

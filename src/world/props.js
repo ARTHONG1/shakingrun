@@ -131,8 +131,9 @@ export function buildProps(track, heightFn, seed = 11) {
     const off = TRACK_WIDTH / 2 + 7 + Math.pow(rnd(), 1.6) * 260;
     const x = tmpP.x + tmpS.x * side * off + (rnd() - 0.5) * 20;
     const z = tmpP.z + tmpS.z * side * off + (rnd() - 0.5) * 20;
-    if (!placeOK(track, x, z, TRACK_WIDTH / 2 + 6)) continue;
     const big = rnd() < 0.08;
+    // 측면 카메라(약 16m)가 지나는 띠는 비워 둔다. 큰 바위는 더 멀리
+    if (!placeOK(track, x, z, big ? 70 : TRACK_WIDTH / 2 + 18)) continue;
     const sc = big ? 4 + rnd() * 9 : 0.4 + Math.pow(rnd(), 2) * 2.4;
     const m = rockMeshes[i % 3];
     tmpQ.setFromEuler(new THREE.Euler(rnd() * 0.4, rnd() * Math.PI * 2, rnd() * 0.4));
@@ -155,7 +156,7 @@ export function buildProps(track, heightFn, seed = 11) {
       const side = rnd() < 0.5 ? -1 : 1;
       const off = TRACK_WIDTH / 2 + 10 + Math.pow(rnd(), 1.3) * 180;
       const x = tmpP.x + tmpS.x * side * off, z = tmpP.z + tmpS.z * side * off;
-      if (!placeOK(track, x, z, TRACK_WIDTH / 2 + 8)) continue;
+      if (!placeOK(track, x, z, TRACK_WIDTH / 2 + 20)) continue;
       const sc = 0.7 + rnd() * 0.6;
       tmpQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
       tmpM.compose(new THREE.Vector3(x, heightFn(x, z) - 0.3, z), tmpQ, tmpS.set(sc, sc, sc));

@@ -89,6 +89,7 @@ export class HUD {
       const p = list[i], r = this.rows[s.players.indexOf(p)];
       r.style.transform = `translateY(${i * 34}px)`;
       r.style.opacity = i < 8 ? 1 : 0;
+      r.style.visibility = i < 9 ? 'visible' : 'hidden';
       r._rk.textContent = i + 1;
       r._m.textContent = i === 0 ? `${Math.max(0, p.dist).toFixed(0)}m` : `-${(lead - p.dist).toFixed(1)}`;
       r.classList.toggle('glow', p.glow > 0);

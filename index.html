@@ -29,7 +29,7 @@
   /* 왼쪽: 개인 순위 */
   #left { position: absolute; top: 18px; left: 18px; width: 250px; padding: 14px 14px 10px; }
   h3 { margin: 0 0 10px; font-size: 12px; letter-spacing: .25em; opacity: .7; font-weight: 700; }
-  #board { position: relative; height: 272px; }
+  #board { position: relative; height: 272px; overflow: hidden; }
   .row { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
     border-radius: 10px; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; font-size: 15px; }
   .row:nth-child(n) { background: rgba(255,255,255,.04); }
@@ -75,8 +75,8 @@
   #fever.show { opacity: 1; transform: translateX(-50%) scale(1); }
 
   /* 시상대 */
-  #podium { position: absolute; left: 50%; bottom: 90px; transform: translate(-50%, 30px); opacity: 0; transition: .7s cubic-bezier(.2,1,.3,1); text-align: center; padding: 18px 30px 14px; }
-  #podium.show { opacity: 1; transform: translate(-50%, 0); }
+  #podium { position: absolute; right: 18px; bottom: 90px; transform: translate(0, 30px); opacity: 0; transition: .7s cubic-bezier(.2,1,.3,1); text-align: center; padding: 18px 30px 14px; }
+  #podium.show { opacity: 1; transform: translate(0, 0); }
   #podium h2 { margin: 0 0 14px; font-size: 24px; }
   #podium p { margin: 12px 0 0; font-size: 12px; opacity: .6; }
   .pods { display: flex; align-items: flex-end; gap: 12px; }
@@ -102,7 +102,9 @@
   #gate .keys { margin-top: 18px; font-size: 12px; opacity: .55; line-height: 1.8; }
   kbd { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.14); font-family: inherit; }
 
-  #hud[data-state="finish"] #left, #hud[data-state="finish"] #right { opacity: .5; }
+  #hud[data-state="finish"] #left { opacity: .5; }
+  #hud[data-state="finish"] #right, #hud[data-state="finish"] #shotLabel { opacity: 0; }
+  #left, #right, #shotLabel { transition: opacity .5s; }
 
   @keyframes pop { 0% { transform: translate(-50%,-50%) scale(2.2); opacity: 0; } 25% { transform: translate(-50%,-50%) scale(1); opacity: 1; }
     80% { opacity: 1; } 100% { transform: translate(-50%,-50%) scale(.8); opacity: 0; } }

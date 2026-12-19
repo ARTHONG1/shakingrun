@@ -3,15 +3,18 @@ import * as THREE from 'three';
 // 노을 방향. 하늘, 태양광, 안개가 모두 이 값을 공유한다.
 export const SUN_DIR = new THREE.Vector3(-0.62, 0.085, -0.78).normalize();
 
+// 실제 조명 방향: 화면의 해는 낮게 두되, 지면이 어둡지 않게 빛은 약 18° 위에서 비춘다.
+export const LIGHT_DIR = new THREE.Vector3(-0.62, 0.32, -0.78).normalize();
+
 export const PALETTE = {
-  zenith: new THREE.Color('#1b1740'),
-  upper: new THREE.Color('#5a2f6b'),
+  zenith: new THREE.Color('#3a3560'),
+  upper: new THREE.Color('#8a5a80'),
   horizon: new THREE.Color('#ff9a52'),
   glow: new THREE.Color('#ffcf7a'),
   sun: new THREE.Color('#fff1c4'),
-  fogFar: new THREE.Color('#d9845c'),
+  fogFar: new THREE.Color('#e3a27c'),
   fogSun: new THREE.Color('#ffb067'),
-  fogAway: new THREE.Color('#8a5a7a'),
+  fogAway: new THREE.Color('#b0849a'),
 };
 
 /**

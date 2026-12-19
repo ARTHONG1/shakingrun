@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { installAtmosphereFog, SUN_DIR, PALETTE } from './world/atmosphere.js';
+import { installAtmosphereFog, LIGHT_DIR, PALETTE } from './world/atmosphere.js';
 import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terrain.js';
 import { buildSky } from './world/sky.js';
 import { buildProps } from './world/props.js';
@@ -27,18 +27,22 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(PALETTE.fogFar.clone(), 0.0016);
+scene.fog = new THREE.FogExp2(PALETTE.fogFar.clone(), 0.0021);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.3, 6000);
 
 // --- 빛: 낮게 깔린 노을 태양 + 보라/주황 반구광
-const sun = new THREE.DirectionalLight(new THREE.Color('#ffb27a'), 3.2);
+const sun = new THREE.DirectionalLight(new THREE.Color('#ffc08a'), 3.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 600 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(new THREE.Color('#8f6fb0'), new THREE.Color('#c0703e'), 0.9));
+scene.add(new THREE.HemisphereLight(new THREE.Color('#ffb98a'), new THREE.Color('#a8643a'), 1.5));
+// 해 반대편의 약한 라벤더 보조광: 역광 속 선수의 그림자 면을 살린다
+const fill = new THREE.DirectionalLight(new THREE.Color('#b9a2e0'), 0.55);
+fill.position.set(LIGHT_DIR.x * -100, 60, LIGHT_DIR.z * -100);
+scene.add(fill);
 
 // --- 세계
 const t0 = performance.now();
@@ -71,7 +75,7 @@ const hud = new HUD(sim, TEAMS);
 
 // --- 화면 크기와 품질
 let quality = 1; // 1 → 0.85 → 0.7 → 0.55 (해상도 비율)
-const maxPR = Math.min(devicePixelRatio, 2);
+const maxPR = Math.min(devicePixelRatio, 1.5);
 function resize() {
   const w = innerWidth, h = innerHeight, pr = maxPR * quality;
   renderer.setPixelRatio(pr);
@@ -177,7 +181,7 @@ function frame(now = performance.now()) {
   // 그림자 카메라는 선두 무리를 따라간다
   director.pack(tmp, 8);
   sun.target.position.copy(tmp);
-  sun.position.copy(tmp).addScaledVector(SUN_DIR, 250);
+  sun.position.copy(tmp).addScaledVector(LIGHT_DIR, 250);
   // 그림자 텍셀 단위로 맞춰 흔들림 방지
   sun.target.updateMatrixWorld();
 
