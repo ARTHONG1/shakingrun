@@ -63,8 +63,8 @@ const GradeShader = {
       float l = dot(col, vec3(0.299,0.587,0.114));
       col += vec3(0.02, 0.0, 0.03) * (1.0 - l) * (1.0 - l);
       col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), smoothstep(0.3, 1.0, l));
-      col = mix(vec3(l), col, 0.96); // 노을의 과포화를 살짝 눌러준다
-      col = (col - 0.5) * 1.02 + 0.5;
+      col = mix(vec3(l), col, 1.03);
+      col = (col - 0.5) * 1.09 + 0.5;
       // 비네트
       col *= 1.0 - smoothstep(0.3, 1.2, r2) * (0.3 + uFever * 0.2);
       col += vec3(0.25, 0.04, 0.0) * uFever * smoothstep(0.3, 1.0, r2) * (0.6 + 0.4 * sin(uTime * 8.0));
@@ -107,7 +107,13 @@ export class Post {
     const v = this._v.copy(SUN_DIR).multiplyScalar(3000).add(cam.position).project(cam);
     this.god.uniforms.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
     const facing = cam.getWorldDirection(this._v).dot(SUN_DIR);
-    this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6);
+    // 해를 거의 정면으로 보면 빛살이 화면 중앙을 하얗게 덮으므로 다시 약하게
+    const glare = THREE.MathUtils.smoothstep(facing, 0.85, 0.97);
+    this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6);
+    // 해를 정면으로 보면 눈이 적응하듯 노출을 낮춘다
+    const dip = THREE.MathUtils.smoothstep(facing, 0.6, 0.95);
+    this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - dip * 0.28 - glare * 0.14, 0.05);
+    this.renderer.toneMappingExposure = this.exposure;
     this.grade.uniforms.uTime.value = time;
     this.grade.uniforms.uFever.value = fever;
     this.composer.render();

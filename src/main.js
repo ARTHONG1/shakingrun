@@ -38,9 +38,9 @@ Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, n
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(new THREE.Color('#ffb98a'), new THREE.Color('#a8643a'), 1.5));
+scene.add(new THREE.HemisphereLight(new THREE.Color('#ffb98a'), new THREE.Color('#9a5634'), 1.1));
 // 해 반대편의 약한 라벤더 보조광: 역광 속 선수의 그림자 면을 살린다
-const fill = new THREE.DirectionalLight(new THREE.Color('#b9a2e0'), 0.55);
+const fill = new THREE.DirectionalLight(new THREE.Color('#b9a2e0'), 0.3);
 fill.position.set(LIGHT_DIR.x * -100, 60, LIGHT_DIR.z * -100);
 scene.add(fill);
 
@@ -152,7 +152,7 @@ function frame(now = performance.now()) {
   }
 
   sim.update(dt);
-  runners.update(sim.players, time);
+  runners.update(sim.players, time, camera.position);
   director.update(dt, time);
 
   // 상태 전환 효과음과 음악

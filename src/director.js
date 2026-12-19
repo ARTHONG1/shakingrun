@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { damp, clamp, lerp, smoothstep } from './noise.js';
+import { SUN_DIR } from './world/atmosphere.js';
+
+// 트랙 오른쪽 벡터 r 기준, 해가 있는 쪽(+1/-1). 카메라를 그쪽에 두면 선수가 순광으로 보인다.
+const sunSide = (r) => (r.x * SUN_DIR.x + r.z * SUN_DIR.z >= 0 ? 1 : -1);
 
 // 드론 카메라 감독. 샷마다 '목표 위치·시선'을 계산하고, 카메라는 관성 있게 따라간다.
 export const SHOTS = {
@@ -109,7 +113,8 @@ export class CameraDirector {
         // 출발선 앞 낮은 곳에서 올라가며 출발 대열을 보여준다
         track.sample(sim.sCenter(leader) + 14, _p, _t, _r);
         const k = smoothstep(0, 5, T);
-        _tp.copy(_p).addScaledVector(_r, lerp(9, -4, k));
+        const cs = sunSide(_r);
+        _tp.copy(_p).addScaledVector(_r, cs * lerp(9, 3, k));
         _tp.y = _p.y + lerp(1.2, 9, k);
         track.sample(sim.sCenter(leader) - 4, _tl);
         _tl.y += 1.2;
@@ -128,7 +133,7 @@ export class CameraDirector {
       case 'side': {
         const s = sim.sCenter(leader) - 3;
         track.sample(s, _p, _t, _r);
-        _tp.copy(_p).addScaledVector(_r, -16);
+        _tp.copy(_p).addScaledVector(_r, sunSide(_r) * 16);
         _tp.y = Math.max(_p.y + 3.2, this.h(_tp.x, _tp.z) + 2.5);
         this.pack(_tl, 6); _tl.y += 1.1;
         follow = 4; fov = 42;
@@ -140,10 +145,18 @@ export class CameraDirector {
         const weave = Math.sin(T * 0.9) * 5.5;
         track.sample(s, _p, _t, _r);
         _tp.copy(_p).addScaledVector(_r, weave);
-        _tp.y = _p.y + 1.6 + Math.sin(T * 1.3) * 0.5;
+        _tp.y = _p.y + 2.8 + Math.sin(T * 1.3) * 0.6;
         track.sample(s + 14, _tl);
         _tl.addScaledVector(_r, weave * 0.3);
-        _tl.y += 2.4;
+        _tl.y += 1.6;
+        // 진행 방향이 해를 정면으로 향하면 시선을 해 반대쪽·아래로 비켜 역광 눈부심을 피한다
+        _c.subVectors(_tl, _tp).setY(0).normalize();
+        const into = _c.x * SUN_DIR.x + _c.z * SUN_DIR.z;
+        if (into > 0.55) {
+          const k = (into - 0.55) / 0.45;
+          _tl.addScaledVector(_r, -sunSide(_r) * k * 9);
+          _tl.y -= k * 2.2;
+        }
         targetRoll = -Math.cos(T * 0.9) * 0.24;
         follow = 7; lookFollow = 9; fov = 62;
         break;

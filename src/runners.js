@@ -52,8 +52,8 @@ export class Runners {
       const m = std({});
       m.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.5);
-          totalEmissiveRadiance += vColor.rgb * (0.22 + 0.9 * rim);`);
+          float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+          totalEmissiveRadiance += vColor.rgb * (0.18 + 1.4 * rim);`);
       };
       return m;
     };
@@ -119,7 +119,7 @@ export class Runners {
   /**
    * r: {x,y,z, yaw, phase, speed(m/s), pose: 'idle'|'run'|'win'|'ready', t}
    */
-  update(list, time) {
+  update(list, time, camPos = null) {
     const { _root, _a, _b, _c, _t, _r, _m, _v, _q, _s } = this;
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
@@ -131,6 +131,12 @@ export class Runners {
       // 루트: 위치 → 방향 → 상하 흔들림 → 기울기
       _root.makeRotationY(r.yaw);
       _root.setPosition(r.x, r.y + bob - run * 0.04 - (r.pose === 'ready' ? 0.12 : 0), r.z);
+      // 렌즈에 붙을 만큼 가까운 선수는 접어서 숨긴다(FPV)
+      if (camPos) {
+        const dx = r.x - camPos.x, dy = r.y + 1 - camPos.y, dz = r.z - camPos.z;
+        const hide = THREE.MathUtils.smoothstep(Math.hypot(dx, dy, dz), 1.2, 2.4);
+        if (hide < 1) _root.scale(_v.set(hide + 1e-3, hide + 1e-3, hide + 1e-3));
+      }
 
       // 골반
       _t.makeTranslation(0, DIM.hip, 0);

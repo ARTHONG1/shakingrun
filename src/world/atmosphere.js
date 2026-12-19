@@ -7,8 +7,8 @@ export const SUN_DIR = new THREE.Vector3(-0.62, 0.085, -0.78).normalize();
 export const LIGHT_DIR = new THREE.Vector3(-0.62, 0.32, -0.78).normalize();
 
 export const PALETTE = {
-  zenith: new THREE.Color('#3a3560'),
-  upper: new THREE.Color('#8a5a80'),
+  zenith: new THREE.Color('#2e3364'),
+  upper: new THREE.Color('#86608c'),
   horizon: new THREE.Color('#ff9a52'),
   glow: new THREE.Color('#ffcf7a'),
   sun: new THREE.Color('#fff1c4'),
@@ -78,7 +78,7 @@ export function installAtmosphereFog() {
     float awayAmt = pow(max(-dot(fdir, ATM_SUN), 0.0), 2.0);
     vec3 fc = fogColor;
     fc = mix(fc, ATM_AWAY, awayAmt * 0.55);
-    fc = mix(fc, ATM_SUNC * 1.6, sunAmt);
+    fc = mix(fc, ATM_SUNC * 1.2, sunAmt);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fc, clamp(amount, 0.0, 1.0));
   }
 #endif`;

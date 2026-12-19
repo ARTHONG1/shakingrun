@@ -272,22 +272,24 @@ export function buildTrackMesh(track) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float lat = vTrack.x, s = vTrack.y, al = abs(lat);
-        vec3 clay = vec3(0.62, 0.24, 0.12);
-        vec3 clay2 = vec3(0.52, 0.19, 0.09);
-        vec3 sand = vec3(0.78, 0.45, 0.24);
+        vec3 clay = vec3(0.44, 0.13, 0.06);
+        vec3 clay2 = vec3(0.36, 0.10, 0.05);
+        vec3 sand = vec3(0.85, 0.55, 0.32);
         float g = sNoise(vTrackW.xz * 4.0) * 0.6 + sNoise(vTrackW.xz * 19.0) * 0.4;
         vec3 c = mix(clay2, clay, g);
         // 발자국에 다져진 가운데 부분
         c *= 0.92 + 0.1 * smoothstep(${W2}, 0.0, al);
         // 가장자리 흰 선
-        float line = smoothstep(0.03, 0.0, abs(al - (${W2} - 0.35)) - 0.1);
+        float line = smoothstep(0.04, 0.0, abs(al - (${W2} - 0.35)) - 0.14);
+        // 선 바로 안쪽은 살짝 어둡게 해 윤곽을 살린다
+        c *= 1.0 - 0.18 * smoothstep(${W2} - 1.6, ${W2} - 0.5, al) * step(al, ${W2} - 0.45);
         // 100m마다 가로 표시선
         float sm = mod(s, 100.0);
         float mark = smoothstep(0.04, 0.0, abs(sm - 50.0) - 0.12) * step(al, ${W2} - 0.4) * 0.6;
         // 출발·결승 체크무늬
         float fin = step(mod(s + 0.5, ${L}), 2.4);
         float chk = mod(floor(lat / 0.8) + floor(s / 0.8), 2.0);
-        c = mix(c, vec3(0.85, 0.82, 0.76), max(line, mark));
+        c = mix(c, vec3(0.95, 0.92, 0.86), max(line, mark));
         c = mix(c, mix(vec3(0.02), vec3(0.9, 0.88, 0.84), chk), fin * step(al, ${W2} - 0.1));
         // 갓길은 모래로
         c = mix(c, sand * (0.9 + 0.15 * g), smoothstep(${W2} + 0.2, ${HALF}, al));

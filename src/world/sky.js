@@ -47,11 +47,13 @@ export function buildSky() {
         // 태양 주변의 넓은 빛무리
         float az = pow(sd, 3.0);
         col += uGlow * (pow(sd, 8.0) * 0.75 + az * 0.3) * (1.0 - smoothstep(0.0, 0.6, y) * 0.6);
+        // 수평선 위 약 6° 부근의 금빛·복숭아빛 띠
+        col += vec3(0.42, 0.22, 0.07) * exp(-pow((y - 0.1) / 0.09, 2.0));
         // 수평선 띠
         col += uHorizon * exp(-abs(y) * 9.0) * 0.35; // 넓은 황금 띠
         // 수평선 근처는 지형 안개와 같은 색으로 녹여 이음새를 없앤다
         vec3 fogc = mix(uFog, uFogAway, pow(max(-dot(d, uSun), 0.0), 2.0) * 0.55);
-        fogc = mix(fogc, uFogSun * 1.6, pow(sd, 5.0));
+        fogc = mix(fogc, uFogSun * 1.2, pow(sd, 5.0));
         col = mix(col, fogc, 1.0 - smoothstep(-0.01, 0.06, y));
 
         // 구름: 하늘 평면 투영
