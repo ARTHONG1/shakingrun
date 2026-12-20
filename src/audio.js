@@ -1,11 +1,22 @@
-// 파일 없이 WebAudio로 합성하는 크리스마스 레이스 사운드.
-// 바람 소리, 낮게 깔리는 드론, 템포가 바뀌는 리듬, 카운트다운과 효과음.
-
-let ac, master, music, windGain, windFilter, started = false, muted = false;
-let bpm = 104, nextBeat = 0, beatIdx = 0, intensity = 0, timerId = 0;
-
-const SCALE = [0, 3, 5, 7, 10, 12, 15, 17]; // 마이너 펜타토닉 + 옥타브
-const ROOT = 110; // A2
+// Web Audio만으로 연주. 음량은 교사 브라우저에만 저장하고, 전송하지 않는다.
+import { songs, chords, notes } from './carols.js';
+let ac, master, music, effects, duck, part, windGain, windFilter, muted = false;
+let state = 'home', cursor = 0, next = 0;
+const ROOT = 130.8128; // C3
+const levels = { bgm: 65, sfx: 75 };
+try {
+  const saved = JSON.parse(localStorage.getItem('sr_mix'));
+  for (const k in levels) if (Number.isInteger(saved?.[k]) && saved[k] >= 0 && saved[k] <= 100) levels[k] = saved[k];
+} catch {}
+export function setVolume(kind, value) {
+  if (!Object.hasOwn(levels, kind) || !Number.isFinite(value)) return;
+  levels[kind] = Math.max(0, Math.min(100, value));
+  try { localStorage.setItem('sr_mix', JSON.stringify(levels)); } catch {}
+  if (ac) (kind === 'bgm' ? music : effects).gain.setTargetAtTime(levels[kind]/100, ac.currentTime, .015);
+}
+export function mix() {
+  return { ...levels, muted, state, song:songs[state]?.title || '카운트다운' };
+}
 
 function noiseBuffer(sec) {
   const n = ac.sampleRate * sec, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
@@ -15,14 +26,16 @@ function noiseBuffer(sec) {
 }
 
 export function startAudio() {
-  if (started) { ac.resume(); return; }
-  started = true;
-  ac = new AudioContext();
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  try { ac = new AudioContext(); } catch { return; }
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value = -10; comp.ratio.value = 8;
   comp.connect(ac.destination);
   master = ac.createGain(); master.gain.value = 0.8; master.connect(comp);
 
+  music = ac.createGain(); music.gain.value = levels.bgm / 100; music.connect(master);
+  effects = ac.createGain(); effects.gain.value = levels.sfx / 100; effects.connect(master);
+  duck = ac.createGain(); duck.connect(music);
   // 잔향: 소음이 감쇠하는 임펄스
   const conv = ac.createConvolver();
   const ir = ac.createBuffer(2, ac.sampleRate * 2.5, ac.sampleRate);
@@ -31,29 +44,23 @@ export function startAudio() {
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
   }
   conv.buffer = ir;
-  const wet = ac.createGain(); wet.gain.value = 0.25; conv.connect(wet); wet.connect(master);
-  music = ac.createGain(); music.gain.value = 0.55; music.connect(master); music.connect(conv);
+  const wet = ac.createGain(); wet.gain.value = 0.15; conv.connect(wet); wet.connect(music);
+  duck.connect(conv);
+  hat.buf = ac.createBuffer(1, ac.sampleRate * 0.12, ac.sampleRate);
+  const data = hat.buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
   // 바람
   const src = ac.createBufferSource(); src.buffer = noiseBuffer(6); src.loop = true;
   windFilter = ac.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 500; windFilter.Q.value = 0.6;
   windGain = ac.createGain(); windGain.gain.value = 0.22;
-  src.connect(windFilter); windFilter.connect(windGain); windGain.connect(master);
+  src.connect(windFilter); windFilter.connect(windGain); windGain.connect(effects);
   src.start();
   const lfo = ac.createOscillator(); lfo.frequency.value = 0.07;
   const lg = ac.createGain(); lg.gain.value = 260; lfo.connect(lg); lg.connect(windFilter.frequency); lfo.start();
 
-  // 드론 패드: 근음 + 5도, 살짝 어긋난 쌍
-  for (const f of [ROOT / 2, ROOT * 0.75, ROOT]) {
-    for (const det of [0, 0.4]) {
-      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f + det;
-      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
-      const g = ac.createGain(); g.gain.value = 0.018;
-      o.connect(lp); lp.connect(g); g.connect(music); o.start();
-    }
-  }
-  nextBeat = ac.currentTime + 0.1;
-  timerId = setInterval(schedule, 25);
+  setMusicState(state);
+  setInterval(schedule, 40);
 }
 
 function env(g, t, a, peak, dec) {
@@ -62,29 +69,25 @@ function env(g, t, a, peak, dec) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec);
 }
 
-function kick(t, v = 1) {
+function kick(t, v = 1, bus = part) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-  env(g, t, 0.002, 0.7 * v, 0.28);
-  o.connect(g); g.connect(music); o.start(t); o.stop(t + 0.4);
+  env(g, t, 0.002, 0.48 * v, 0.28);
+  o.connect(g); g.connect(bus); o.start(t); o.stop(t + 0.4);
 }
 function hat(t, v = 1) {
-  const s = ac.createBufferSource(); s.buffer = hat.buf || (hat.buf = (() => {
-    const b = ac.createBuffer(1, ac.sampleRate * 0.1, ac.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return b;
-  })());
+  const s = ac.createBufferSource(); s.buffer = hat.buf;
   const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000;
   const g = ac.createGain(); env(g, t, 0.001, 0.12 * v, 0.05);
-  s.connect(hp); hp.connect(g); g.connect(music); s.start(t);
+  s.connect(hp); hp.connect(g); g.connect(part); s.start(t);
 }
 function shaker(t, v = 1) {
   const s = ac.createBufferSource(); s.buffer = hat.buf;
   const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 4200; bp.Q.value = 2;
   const g = ac.createGain(); env(g, t, 0.01, 0.07 * v, 0.07);
-  s.connect(bp); bp.connect(g); g.connect(music); s.start(t);
+  s.connect(bp); bp.connect(g); g.connect(part); s.start(t);
 }
-function pluck(t, semi, v = 1, dur = 0.35) {
+function pluck(t, semi, v = 1, dur = 0.35, bus = part) {
   const f = ROOT * 2 * Math.pow(2, semi / 12);
   const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
   const o2 = ac.createOscillator(); o2.type = 'square'; o2.frequency.value = f * 1.002;
@@ -92,103 +95,149 @@ function pluck(t, semi, v = 1, dur = 0.35) {
   lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(500, t + dur);
   const g = ac.createGain(); env(g, t, 0.004, 0.13 * v, dur);
   const g2 = ac.createGain(); g2.gain.value = 0.25;
-  o.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(music);
+  o.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(bus);
   o.start(t); o2.start(t); o.stop(t + dur + 0.1); o2.stop(t + dur + 0.1);
 }
 function bass(t, semi, dur) {
   const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = (ROOT / 2) * Math.pow(2, semi / 12);
   const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 4;
-  const g = ac.createGain(); env(g, t, 0.01, 0.22, dur);
-  o.connect(lp); lp.connect(g); g.connect(music); o.start(t); o.stop(t + dur + 0.1);
+  const g = ac.createGain(); env(g, t, 0.01, 0.16, dur);
+  o.connect(lp); lp.connect(g); g.connect(part); o.start(t); o.stop(t + dur + 0.1);
 }
 
-// 결정적인 멜로디 패턴(시드 없는 고정 배열)
-const MEL = [0, -1, 3, -1, 5, 4, 3, -1, 2, -1, 3, 5, 7, -1, 5, 3];
-const BASS = [0, 0, 0, 0, 5, 5, 3, 3];
-
-function schedule() {
-  if (!ac) return;
-  const spb = 60 / bpm / 4; // 16분음표
-  while (nextBeat < ac.currentTime + 0.12) {
-    const t = nextBeat, i = beatIdx % 16, bar = Math.floor(beatIdx / 16);
-    if (intensity > 0) {
-      if (i % 4 === 0) kick(t, i === 0 ? 1 : 0.8);
-      if (intensity > 1 && i % 4 === 2) kick(t, 0.5);
-      if (i % 2 === 1) hat(t, intensity > 1 ? 1.2 : 0.7);
-      shaker(t, (i % 4 === 2 ? 1 : 0.5) * intensity);
-      if (i % 8 === 0) bass(t, BASS[(bar * 2 + i / 8) % 8], spb * 7);
-      const m = MEL[(i + bar * 3) % 16];
-      if (m >= 0 && (intensity > 1 || i % 2 === 0)) pluck(t, SCALE[m] + (bar % 4 === 3 ? 2 : 0), 0.8);
-    } else if (i === 0 && bar % 2 === 0) {
-      pluck(t, SCALE[[0, 3, 4, 2][(bar / 2) % 4]], 0.5, 1.6);
-    }
-    nextBeat += spb;
-    beatIdx++;
+// 화음의 세 음은 짧은 활처럼 포개고, 피버에서는 밝은 금관으로 바꾼다.
+function pad(t, chord, length, bright) {
+  for (const semi of chord) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = bright ? 'sawtooth' : 'triangle';
+    o.frequency.value = ROOT * 2 * 2 ** (semi/12);
+    const lp = ac.createBiquadFilter(); lp.frequency.value = bright ? 1450 : 850;
+    const peak = bright ? .027 : .034;
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(peak,t + .055);
+    g.gain.linearRampToValueAtTime(peak*.68,t + length*.73);
+    g.gain.linearRampToValueAtTime(0,t + length);
+    o.connect(lp); lp.connect(g); g.connect(part);
+    o.start(t); o.stop(t + length + .01);
   }
 }
-
-/** state: 'intro' | 'countdown' | 'race' | 'fever' | 'finish' */
-export function setMusicState(state) {
-  if (!ac) return;
-  const t = ac.currentTime;
-  if (state === 'race') { intensity = 1; bpm = 118; }
-  else if (state === 'fever') { intensity = 2; bpm = 140; }
-  else { intensity = 0; bpm = 104; }
-  windGain.gain.setTargetAtTime(state === 'race' || state === 'fever' ? 0.12 : 0.22, t, 1);
+function play(song, tick, t, step) {
+  const width = song.beats * 2, i = tick % width, bar = Math.floor(tick/width);
+  const [line, harmony] = song.bars[bar % song.bars.length];
+  const span = width / harmony.length;
+  const chord = chords[harmony[Math.floor(i/span)]];
+  const fever = state === 'fever', run = fever || state === 'race';
+  const box = state === 'home' || (state === 'intro' && bar % 8 < 4);
+  const note = notes[line[i]];
+  if (note !== undefined) {
+    let n = 1;
+    while (line[i+n] === '-') n++;
+    const length = Math.min(1.7, step * (n + 1.2));
+    if (!box) pluck(t, 12 + note, run ? 1.06 : .78, length);
+    if (box || i % 4 === 0 || fever) bell(t, ROOT*4 * 2 ** (note/12), box ? .93 : .48, length+.23, part);
+  }
+  if (i % span === 0) {
+    if (state !== 'home') pad(t, chord, step*span, fever);
+    if (run || state === 'finish') bass(t, chord[0], step*2.8);
+  }
+  if (i % 2 || state === 'home') {
+    const h = chord[[0,2,1,2][(i + bar) % 4]];
+    pluck(t, h, run ? .32 : .26, step*2.2);
+  }
+  if (run) {
+    if (i % 2 === 0) kick(t, i === 0 ? .85 : .58);
+    else hat(t, fever ? .88 : .62);
+    shaker(t, i % 2 ? .45 : .85);
+    if (fever) shaker(t + step/2, .56);
+    if (i % 4 === 2) bass(t, chord[2], step*1.6);
+  } else if (state === 'intro' && i % 2) shaker(t, .42);
 }
-
+function schedule() {
+  const song = songs[state];
+  if (!song || ac.state !== 'running') return;
+  const now = ac.currentTime, step = 30/song.bpm;
+  // 백그라운드 탭에서 돌아올 때 지나간 음을 한 번에 재생하지 않는다.
+  if (next < now - .05) {
+    const skip = Math.ceil((now - next)/step);
+    next += skip*step; cursor += skip;
+  }
+  while (next < now + .13) {
+    if (!muted && levels.bgm) play(song, cursor, Math.max(now, next), step);
+    cursor++; next += step;
+  }
+}
+export function setMusicState(value) {
+  if (!ac || (part && state === value)) return;
+  state = value;
+  const t = ac.currentTime;
+  if (part) {
+    const old = part;
+    old.gain.setTargetAtTime(0, t, .025);
+    setTimeout(() => old.disconnect(), 250);
+  }
+  part = ac.createGain(); part.connect(duck);
+  duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1,t,.05);
+  windGain.gain.setTargetAtTime(state === 'countdown' ? .06 : .12, t, .3);
+  cursor = 0;
+  next = t + (state === 'finish' && levels.sfx ? 1.52 : .04);
+  schedule();
+}
 export function beep(go = false) {
   if (!ac) return;
   const t = ac.currentTime;
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = 'square'; o.frequency.value = go ? 1320 : 660;
   env(g, t, 0.005, 0.18, go ? 0.7 : 0.25);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + 1);
+  o.connect(g); g.connect(effects); o.start(t); o.stop(t + 1);
 }
 
 export function whoosh() {
   if (!ac) return;
   const t = ac.currentTime;
-  const s = ac.createBufferSource(); s.buffer = hat.buf || noiseBuffer(0.5);
   const s2 = ac.createBufferSource(); s2.buffer = noiseBuffer(0.6);
   const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
   bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(2400, t + 0.35);
   const g = ac.createGain(); env(g, t, 0.15, 0.25, 0.3);
-  s2.connect(bp); bp.connect(g); g.connect(master); s2.start(t);
+  s2.connect(bp); bp.connect(g); g.connect(effects); s2.start(t);
 }
 
 export function fanfare() {
   if (!ac) return;
   const t = ac.currentTime;
-  [0, 4, 7, 12, 7, 12, 16].forEach((s, k) => pluck(t + k * 0.13, s + 12, 1.2, k === 6 ? 1.4 : 0.3));
+  [0, 4, 7, 12, 7, 12, 16].forEach((s, k) => pluck(t + k * 0.13, s + 12, 0.85, k === 6 ? 1.4 : 0.3, effects));
   for (let k = 0; k < 3; k++) {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = 'sawtooth'; o.frequency.value = ROOT * 4 * Math.pow(2, [0, 4, 7][k] / 12);
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
     env(g, t + 0.8, 0.1, 0.06, 2.2);
-    o.connect(lp); lp.connect(g); g.connect(music); o.start(t + 0.8); o.stop(t + 3.2);
+    o.connect(lp); lp.connect(g); g.connect(effects); o.start(t + 0.8); o.stop(t + 3.2);
   }
 }
 
 // --- 아이템전 효과음
 /** 종소리 한 번: 비정수 배음이 섞인 사인파 */
-function bell(t, f, v = 1, dur = 0.6) {
+function bell(t, f, v = 1, dur = 0.6, bus = effects) {
   for (const [m, a] of [[1, 1], [2.76, 0.45], [5.4, 0.22]]) {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = 'sine'; o.frequency.value = f * m;
     env(g, t, 0.002, 0.09 * v * a, dur / m);
-    o.connect(g); g.connect(music); o.start(t); o.stop(t + dur + 0.1);
+    o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.1);
   }
 }
 /** 산타 등장: 방울 짤랑 + '징글벨' 첫 소절 */
 export function sleighBells() {
   if (!ac) return;
   const t = ac.currentTime + 0.05;
+  if (levels.sfx > 0) {
+    duck.gain.cancelScheduledValues(t);
+    duck.gain.setTargetAtTime(.23, t, .06);
+    duck.gain.setTargetAtTime(1, t + 2.9, .26);
+  }
   for (let k = 0; k < 36; k++) {
-    const s = ac.createBufferSource(); s.buffer = hat.buf || noiseBuffer(0.2);
+    const s = ac.createBufferSource(); s.buffer = hat.buf;
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 6000 + Math.random() * 3000; bp.Q.value = 8;
     const g = ac.createGain(); env(g, t + k * 0.085, 0.002, 0.16 * (k % 2 ? 0.6 : 1), 0.12);
-    s.connect(bp); bp.connect(g); g.connect(master); s.start(t + k * 0.085);
+    s.connect(bp); bp.connect(g); g.connect(effects); s.start(t + k * 0.085);
   }
   const E = 659.3, G = 784, C = 523.3, D = 587.3;
   [[E, 0], [E, 1], [E, 2], [E, 4], [E, 5], [E, 6], [E, 8], [G, 9], [C, 10], [D, 11], [E, 12]].forEach(([f, b]) => bell(t + 0.4 + b * 0.18, f, b === 12 ? 1.4 : 1, b === 12 ? 1.6 : 0.5));
@@ -200,7 +249,7 @@ export function giftPop() {
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = 'sine'; o.frequency.setValueAtTime(380, t); o.frequency.exponentialRampToValueAtTime(1300, t + 0.09);
   env(g, t, 0.003, 0.22, 0.14);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3);
+  o.connect(g); g.connect(effects); o.start(t); o.stop(t + 0.3);
   [12, 16, 19, 24].forEach((s, k) => bell(t + 0.06 + k * 0.05, 523.3 * Math.pow(2, s / 12), 0.7, 0.4));
 }
 /** 아이템 사용 */
@@ -212,13 +261,13 @@ export function itemUse(item) {
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
     bp.frequency.setValueAtTime(600, t); bp.frequency.exponentialRampToValueAtTime(2600, t + 0.3);
     const g = ac.createGain(); env(g, t, 0.05, 0.35, 0.3);
-    s.connect(bp); bp.connect(g); g.connect(master); s.start(t);
+    s.connect(bp); bp.connect(g); g.connect(effects); s.start(t);
   } else if (item === 4) { // 눈보라: 길게 휘몰아치는 바람
     const s = ac.createBufferSource(); s.buffer = noiseBuffer(2);
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.5;
     bp.frequency.setValueAtTime(300, t); bp.frequency.linearRampToValueAtTime(1800, t + 0.8); bp.frequency.linearRampToValueAtTime(500, t + 1.8);
     const g = ac.createGain(); env(g, t, 0.3, 0.5, 1.5);
-    s.connect(bp); bp.connect(g); g.connect(master); s.start(t);
+    s.connect(bp); bp.connect(g); g.connect(effects); s.start(t);
   } else {
     // 좋은 효과: 아이템마다 다른 상승 아르페지오
     const arp = { 1: [0, 4, 7, 12, 16], 2: [0, 7, 12], 5: [0, 5, 9, 12], 6: [0, 4, 7, 11, 14, 19, 24] }[item] || [0, 7];
@@ -228,10 +277,10 @@ export function itemUse(item) {
 }
 function sleighShake(t, sec) {
   for (let k = 0; k < sec / 0.07; k++) {
-    const s = ac.createBufferSource(); s.buffer = hat.buf || noiseBuffer(0.2);
+    const s = ac.createBufferSource(); s.buffer = hat.buf;
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 7000; bp.Q.value = 6;
     const g = ac.createGain(); env(g, t + k * 0.07, 0.002, 0.08, 0.08);
-    s.connect(bp); bp.connect(g); g.connect(master); s.start(t + k * 0.07);
+    s.connect(bp); bp.connect(g); g.connect(effects); s.start(t + k * 0.07);
   }
 }
 /** 공격 결과: 1 맞음(퍽), 2 방패(땡), 3 별(튕김) */
@@ -242,15 +291,15 @@ export function hitSfx(res) {
     const s = ac.createBufferSource(); s.buffer = noiseBuffer(0.4);
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(200, t + 0.25);
     const g = ac.createGain(); env(g, t, 0.003, 0.7, 0.25);
-    s.connect(lp); lp.connect(g); g.connect(master); s.start(t);
-    kick(t, 0.6);
+    s.connect(lp); lp.connect(g); g.connect(effects); s.start(t);
+    kick(t, 0.6, effects);
   } else if (res === 2) {
     bell(t, 880, 1.6, 0.9); bell(t + 0.08, 1318.5, 1.2, 0.7);
   } else {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = 'triangle'; o.frequency.setValueAtTime(500, t); o.frequency.exponentialRampToValueAtTime(1800, t + 0.15); o.frequency.exponentialRampToValueAtTime(900, t + 0.3);
     env(g, t, 0.005, 0.25, 0.3);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.5);
+    o.connect(g); g.connect(effects); o.start(t); o.stop(t + 0.5);
   }
 }
 

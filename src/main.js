@@ -94,7 +94,9 @@ fx.onImpact = (res) => audio.hitSfx(res);
 // --- 교사 방(온라인): 학생이 들어오면 선수가 된다
 let room = null, lobby = null;
 function openRoom(session) {
-  if (DEMO) return hud.enter();
+  panel.open = false;
+  document.getElementById('mixSlot').append(panel);
+  if (DEMO) { hud.enter(); refreshMix(); return; }
   sim.online = true;
   lobby = new Lobby(sim, TEAMS);
   room = new Room(sim, {
@@ -131,7 +133,7 @@ function openRoom(session) {
     addEventListener('pointerdown', wake);
     addEventListener('keydown', wake);
   }
-  hud.enter();
+  hud.enter(); refreshMix();
 }
 
 // --- 화면 크기와 품질
@@ -187,7 +189,27 @@ function resetRace() {
 }
 hud.onStart = startRace;
 hud.onReset = resetRace;
-hud.onMute = () => audio.toggleMute();
+const panel = document.getElementById('mixPanel');
+function refreshMix() {
+  const {song, muted} = audio.mix();
+  panel.querySelector('summary').textContent = muted ? '🔇 음소거' : hud.entered ? '♫ 음량' : '♫ 캐럴 듣기';
+  document.getElementById('playing').textContent = song;
+  hud.setMuted(muted);
+}
+for (const slider of panel.querySelectorAll('input')) {
+  slider.value = audio.mix()[slider.id];
+  const show = () => { slider.nextElementSibling.value = slider.value + '%'; };
+  show();
+  slider.oninput = () => { audio.setVolume(slider.id, slider.valueAsNumber); show(); };
+}
+panel.querySelector('summary').addEventListener('click', () => {
+  audio.startAudio(); refreshMix();
+});
+document.addEventListener('pointerdown', e => { if (!panel.contains(e.target)) panel.open = false; });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && panel.open) { panel.open = false; panel.querySelector('summary').focus(); }
+});
+hud.onMute = () => { const muted = audio.toggleMute(); refreshMix(); return muted; };
 hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
@@ -199,12 +221,12 @@ function toggleItems() {
 itemHud.onToggle = toggleItems;
 
 addEventListener('keydown', (e) => {
-  if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button'))) return;
+  if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button,summary')) || (e.key === ' ' && panel.contains(e.target))) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
   else if (k === 'r') resetRace();
   else if (k === 'a') { director.auto = true; }
-  else if (k === 'm') hud.setMuted(audio.toggleMute());
+  else if (k === 'm') hud.onMute();
   else if (k === 'i') toggleItems();
   else if (k === 'h') hud.toggle();
   else if (/^[1-9]$/.test(k) && SHOT_KEYS[+k - 1]) director.manual(SHOT_KEYS[+k - 1]);
@@ -250,7 +272,7 @@ function frame(now = performance.now()) {
   if (musicState !== lastState) {
     if (musicState === 'finish') audio.fanfare();
     if (musicState === 'intro') lastCount = -1;
-    audio.setMusicState(musicState);
+    audio.setMusicState(musicState); refreshMix();
     lastState = musicState;
   }
 

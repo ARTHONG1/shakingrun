@@ -47,12 +47,12 @@ async (page) => {
       const st = document.createElement('style'); st.textContent = '@keyframes e2eWob{0%,100%{transform:translateX(0) rotate(0)}25%{transform:translateX(-6px) rotate(-1.5deg)}75%{transform:translateX(6px) rotate(1.5deg)}} body.e2eOn>*:not(#e2eShake){animation:e2eWob .23s infinite}'; document.head.append(st); }
     d.hidden = !on; document.body.classList.toggle('e2eOn', on);
   }, on).catch(() => {});
-  // 실제 폰처럼 가속도 크기를 크게(≈21)·작게(≈9.8) 번갈아 보낸다. n번 또는 경기가 끝날 때까지
-  const shake = (p, n, gap) => p.evaluate(async ([n, gap]) => {
+  // 강한 연속(32↔12), 빠른 연속(150ms), 기본(21↔9.8) 신호. n번 또는 경기가 끝날 때까지
+  const shake = (p, n, gap, low = 9.8) => p.evaluate(async ([n, gap, low]) => {
     const fire = (z) => dispatchEvent(Object.assign(new Event('devicemotion'), { accelerationIncludingGravity: { x: 0, y: 0, z } }));
     const end = () => /경기 끝/.test(document.getElementById('msg').textContent);
-    for (let k = 0; k < n && !end(); k++) { fire(21); await new Promise((r) => setTimeout(r, 90)); fire(9.8); await new Promise((r) => setTimeout(r, gap - 90)); }
-  }, [n, gap]);
+    for (let k = 0; k < n && !end(); k++) { fire(low === 12 ? 32 : 21); await new Promise((r) => setTimeout(r, gap/2)); fire(low); await new Promise((r) => setTimeout(r, gap/2)); }
+  }, [n, gap, low]);
 
   try {
     // 1) 교사 PC: 새 브라우저 컨텍스트에서 첫 방문
@@ -114,7 +114,7 @@ async (page) => {
     // 4) 흔들기: 폰마다 횟수를 다르게(24/16/8) → 폰 숫자와 교사 화면 걸음이 정확히 같은지
     const first = [24, 16, 8];
     await cap('흔들기 ' + first.join(' / ') + '번');
-    await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, first[i], 230)).then(() => badge(p, false))));
+    await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, first[i], i === 1 ? 150 : 230, i === 0 ? 12 : 9.8)).then(() => badge(p, false))));
     await wait(2000);
     const counts = await Promise.all(ps.map((p) => p.evaluate(() => window.__s.me.raw)));
     const teacher = await t.evaluate(() => window.__game.sim.sorted.map((p) => Math.round(p.localSteps)));

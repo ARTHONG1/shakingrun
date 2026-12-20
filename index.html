@@ -159,6 +159,23 @@
   #hud[data-state="intro"] #itemLegend { bottom: 20px; left: auto; right: 18px; transform: none; display: none; }
   #hud[data-state="intro"] #itemLegend.show { display: grid; grid-template-columns: repeat(3, auto); }
   #btnItems.on { background: linear-gradient(135deg, #c8102e, #ff5a7a) !important; color: #fff; }
+  #mixPanel { position:relative; pointer-events:auto; text-align:center; color:var(--ink); font-size:13px; font-weight:700; }
+  .home #mixPanel { margin-top:18px; }
+  #mixPanel summary { list-style:none; white-space:nowrap; border-radius:12px; padding:8px 12px; background:#15294ede; border:1px solid #fff3; cursor:pointer; }
+  #mixPanel summary::-webkit-details-marker { display:none; }
+  #mixPanel[open] summary, #mixPanel summary:hover { color:var(--gold); background:#244163; }
+  #mixPanel .glass { position:absolute; bottom:calc(100% + 10px); right:0; width:272px; padding:17px; background:#0e2345f5; }
+  .home #mixPanel .glass { right:50%; transform:translateX(50%); }
+  #mixPanel strong { display:block; color:var(--gold); margin-bottom:12px; }
+  #mixPanel label { display:grid; grid-template-columns:40px 1fr 40px; align-items:center; text-align:left; gap:6px; margin-bottom:10px; }
+  #mixPanel input { width:100%; height:26px; margin:0; accent-color:#79e8cf; cursor:pointer; }
+  #mixPanel output { text-align:right; font-variant-numeric:tabular-nums; }
+  #mixPanel #btnMute { width:100%; border:0; border-radius:12px; color:white; padding:9px; background:#ffffff1f; font:inherit; cursor:pointer; }
+  #bottom { width:max-content; max-width:98vw; white-space:nowrap; }
+  #bottom:has(details[open]) { z-index:4; }
+  @media(max-width:1380px) { #bottom kbd, #stats {display:none} #bottom {gap:5px} #bottom button {padding:8px} }
+  @media(max-width:950px) { #shots {overflow-x:auto; max-width:calc(98vw - 345px)} #roomBadge.show {bottom:80px} }
+  @media(max-width:580px) { #bottom {flex-wrap:wrap; justify-content:center} #shots {order:5; max-width:90vw} .sep {display:none} #bottom #mixPanel .glass {position:fixed; left:50%; transform:translateX(-50%)} }
 </style>
 </head>
 <body>
@@ -192,7 +209,7 @@
       <button data-shot="crane">크레인 <kbd>7</kbd></button>
     </div>
     <span class="sep"></span>
-    <button id="btnMute">🔊 소리 끄기</button>
+    <span id="mixSlot"></span>
     <button id="btnItems" title="산타가 선물을 떨어뜨리는 아이템전 (I)">🎁 아이템전</button>
   </div>
   <div id="santaBanner"></div>
@@ -235,6 +252,15 @@
         <li><svg viewBox="0 0 32 32"><path d="M4 12h24v5H4zM6 17v11h20V17M16 12v16m0-16C2 13 6-4 16 12c10-16 14 1 0 0Z"/></svg>선물 눌러 쓰기</li>
       </ol>
     </section>
+    <details id="mixPanel">
+      <summary>♫ 캐럴 듣기</summary>
+      <div class="glass">
+        <strong id="playing"></strong>
+        <label>캐럴<input type="range" id="bgm" min="0" max="100"/><output for="bgm"></output></label>
+        <label>효과음<input type="range" id="sfx" min="0" max="100"/><output for="sfx"></output></label>
+        <button id="btnMute">🔊 소리 끄기</button>
+      </div>
+    </details>
     <p class="safety">휴대폰은 두 손으로 꼭 잡고, 주변과 간격을 두세요.</p>
   </div>
 </main>

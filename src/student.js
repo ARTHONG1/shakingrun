@@ -1,4 +1,5 @@
 // 학생 폰: 방 입장 → 흔들기 감지 → 누적 횟수 전송. 순위·상태는 교사 PC 방송을 그대로 보여 준다.
+import { ShakeCounter } from './motion.js';
 import { Link } from './net/mqtt.js';
 import * as P from './net/proto.js';
 import { ITEMS, FX } from './items.js';
@@ -134,6 +135,7 @@ function recv(b) {
   if (me.tag === -1) { me.tag = m.tag; save(); }
   seenAt = performance.now();
   const mine = m.list.find((p) => p.id === me.id);
+  if (m.round !== me.round || st !== m.st) counter.reset();
   if (m.round !== me.round || (m.st === 0 && me.raw)) {
     gotItems({ round: me.round, on: false, list: [] });
     usedItem = 0; me.round = m.round; me.raw = 0; sentRaw = -1; save();
@@ -248,8 +250,9 @@ function tick() {
   }
 }
 
-// ---- 흔들기 감지: 가속도 크기가 기준을 넘었다가 내려와야 다음 한 번(최소 0.16초 간격)
-let motionOn = false, armed = true, lastHit = 0, needPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+// ---- 흔들기 감지
+const counter = new ShakeCounter();
+let motionOn = false, needPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
 async function askMotion() {
   if (!needPerm) return;
   try { if ((await DeviceMotionEvent.requestPermission()) === 'granted') { needPerm = false; listenMotion(); } } catch {}
@@ -266,17 +269,16 @@ function listenMotion() {
   addEventListener('devicemotion', (e) => {
     const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
     if (!got) { got = true; $('pWarn').textContent = ''; }
-    const g = Math.hypot(a.x, a.y, a.z), now = performance.now();
-    if (armed && g > 15.5 && now - lastHit > 160) { armed = false; lastHit = now; hit(); }
-    else if (!armed && g < 11.5) armed = true;
+    if (st === 2 && counter.sample(a, e.timeStamp || performance.now())) hit();
   });
   setTimeout(() => { if (!got) $('pWarn').textContent = q.has('tap') ? '' : '이 기기에서는 흔들기 센서를 찾지 못했어요'; }, 3000);
 }
 function hit() {
   if (!me || st !== 2 || me.round < 0) return;
   me.raw++; save();
-  document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake');
-  $('big').textContent = me.raw;
+  const big = $('big');
+  big.textContent = me.raw;
+  big.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], 110);
 }
 // 시험용: ?tap 이면 화면을 눌러도 한 번
 if (q.has('tap')) addEventListener('pointerdown', (e) => { if (!e.target.closest('button,input')) hit(); });
