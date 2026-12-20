@@ -12,14 +12,16 @@ case "$1" in
   *) BASE="$1" ;;
 esac
 PW=$(command -v playwright-cli || ls ~/Library/VibeCoding/AgentTools/playwright/*/node_modules/.bin/playwright-cli | tail -1)
-TMP=$(mktemp -t e2e).js
-sed "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" test/e2e-phones.js > "$TMP"
 # 창이 보이는 브라우저가 없으면 새로 연다(이미 열려 있으면 그대로 사용)
 if ! "$PW" list 2>/dev/null | grep -A3 -- "$S" | grep -q "headed: true"; then
   "$PW" -s="$S" close >/dev/null 2>&1 || true
   "$PW" -s="$S" open --headed about:blank >/dev/null
 fi
-OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
-rm -f "$TMP"
-print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'
-[[ "$OUT" == \"통과* ]]
+for TEAM in false true; do
+  TMP=$(mktemp -t e2e)
+  sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" test/e2e-phones.js > "$TMP"
+  OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
+  rm -f "$TMP"
+  print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'
+  [[ "$OUT" == \"통과* ]] || exit 1
+done

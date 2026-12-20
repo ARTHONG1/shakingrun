@@ -1,24 +1,27 @@
 // 전광판 HUD: DOM으로 그리는 오버레이. 3D 장면 위에 순위·타이머·카운트다운·시상대를 표시한다.
+import './teamhud.css';
+import { Vector3 } from 'three';
 import { METERS_PER_STEP } from './sim.js';
 
 const $ = (id) => document.getElementById(id);
 
 export class HUD {
-  constructor(sim, teams) {
+  constructor(sim) {
     this.sim = sim;
-    this.teams = teams.slice(0, sim.teamCount);
-    this.allTeams = teams;
     this.entered = false;
     this.onStart = this.onReset = this.onMute = this.onEnter = this.onShot = null;
     this.el = {
       root: $('hud'), timer: $('timer'), timerBar: $('timerBar'), state: $('stateLabel'),
-      board: $('board'), teams: $('teams'), shot: $('shotLabel'), count: $('countdown'),
+      left: $('left'), right: $('right'), board: $('board'), teams: $('teams'), shot: $('shotLabel'), count: $('countdown'),
       fever: $('fever'), podium: $('podium'), gate: $('gate'), stats: $('stats'),
       shots: $('shots'), mute: $('btnMute'),
     };
-    // 순위표 행은 미리 만들어 두고 transform으로 자리만 옮긴다(부드러운 순위 변동).
-    this.rows = [];
-    this.teamEls = [];
+    // 썰매 이름표는 타이머·순위표보다 뒤에 그린다.
+    this.tagLayer = document.createElement('div');
+    this.tagLayer.className = 'sled-tags';
+    this.tagLayer.setAttribute('aria-hidden', 'true');
+    this.el.root.prepend(this.tagLayer);
+    this.projected = new Vector3();
     this.rebuild();
     this._shotKey = '';
     this._count = null;
@@ -34,12 +37,29 @@ export class HUD {
   }
 
   /** 명단·팀 수가 바뀌면 순위표와 팀표를 다시 만든다 */
-  rebuild(allTeams = this.allTeams) {
-    const s = this.sim;
-    this.allTeams = allTeams || this.teams;
-    this.teams = this.allTeams.slice(0, s.teamCount);
-    this.el.board.textContent = '';
-    this.el.teams.textContent = '';
+  rebuild() {
+    const s = this.sim, el = this.el;
+    if (this.teamMode !== !!s.teamMode) {
+      el.podium.classList.remove('show');
+      el.podium.replaceChildren();
+    }
+    this.teamMode = !!s.teamMode;
+    this.rosterVersion = s.rosterVersion;
+    el.root.classList.toggle('team-mode', this.teamMode);
+    el.left.hidden = this.teamMode;
+    el.right.hidden = !this.teamMode || !s.squads.length;
+    el.board.replaceChildren();
+    el.teams.replaceChildren();
+    this.tagLayer.replaceChildren();
+    this.teamEls = new Map();
+    this.rows = [];
+    this.rowOf = new Map();
+    if (this.teamMode) {
+      el.right.querySelector('h3').textContent = '팀 순위 · 흔들기 합계';
+      for (const q of s.squads) this.teamEls.set(q.teamIdx, this.makeTeamRow(q));
+      this.updateTeams();
+      return;
+    }
     this.rows = s.players.map((p) => {
       const r = document.createElement('div');
       r.className = 'row';
@@ -51,13 +71,73 @@ export class HUD {
       return r;
     });
     this.rowOf = new Map(s.players.map((p, i) => [p, this.rows[i]]));
-    this.teamEls = this.teams.map((t) => {
-      const d = document.createElement('div');
-      d.className = 'team';
-      d.innerHTML = `<div class="tl"><span class="dot" style="background:${t.color}"></span>${t.label}<b></b></div><div class="tb"><i style="background:${t.color}"></i></div>`;
-      this.el.teams.appendChild(d);
-      return { d, b: d.querySelector('b'), i: d.querySelector('i') };
+  }
+
+  makeTeamRow(q) {
+    const row = document.createElement('div');
+    row.className = 'squad-row';
+    row.innerHTML = '<span class="place"></span><strong></strong><small></small><b></b><i></i>';
+    const [place, name, size, score, bar] = row.children;
+    name.textContent = q.name;
+    size.textContent = `${q.members.length}명`;
+    const tag = document.createElement('div');
+    tag.className = 'sled-tag';
+    tag.textContent = q.name;
+    const color = q.color.getStyle?.() ?? q.color;
+    row.style.setProperty('--team', color);
+    tag.style.setProperty('--team', color);
+    this.tagLayer.append(tag);
+    return { row, place, score, bar, tag };
+  }
+
+  // 화면 보간 거리 대신 실제 팀 합계와 시뮬레이션의 공동 순위를 그대로 표시한다.
+  updateTeams() {
+    const list = this.sim.squads; // RaceSim.pull에서 합계·팀 번호 순으로 정렬했다.
+    const board = this.el.teams;
+    const max = Math.max(1, list[0]?.localSteps ?? 0);
+    let changed = !list.length;
+    list.forEach((q, i) => {
+      const e = this.teamEls.get(q.teamIdx);
+      if (board.children[i] !== e.row) board.insertBefore(e.row, board.children[i] || null);
+      const tied = list[i - 1]?.rank === q.rank || list[i + 1]?.rank === q.rank;
+      if (e.rank !== q.rank || e.tied !== tied) {
+        e.rank = q.rank; e.tied = tied;
+        e.place.textContent = `${tied ? '공동 ' : ''}${q.rank}위`;
+        e.row.dataset.rank = q.rank;
+        changed = true;
+      }
+      const total = Math.floor(q.localSteps);
+      if (e.max !== max || e.total !== total) {
+        e.max = max;
+        e.bar.style.transform = `scaleX(${total / max})`;
+      }
+      if (e.total !== total) {
+        e.total = total;
+        e.score.textContent = `${total.toLocaleString('ko-KR')}회`;
+        changed = true;
+      }
     });
+    // 복원된 종료 화면도 마지막 1.5초 동안 들어오는 기록을 반영한다.
+    if (changed && this.sim.state === 'finish' && this.el.podium.classList.contains('show')) this.renderTeamPodium();
+    return list;
+  }
+
+  // 카메라 갱신 뒤 썰매 중앙에 한 장씩. 겹치면 상위 팀 이름표를 남긴다.
+  updateTags(camera, list) {
+    if (!camera || this.sim.state !== 'race') return;
+    const placed = [];
+    for (const q of list) {
+      const e = this.teamEls.get(q.teamIdx);
+      const v = this.projected.set(q.x, q.y + 2.1, q.z).project(camera);
+      const x = Math.round((1 + v.x) * innerWidth / 2), y = Math.round((1 - v.y) * innerHeight / 2) - 12;
+      const visible = v.z >= -1 && v.z <= 1 && x > 32 && x < innerWidth - 32 && y > 40 && y < innerHeight - 100
+        && !placed.some((other) => Math.abs(other.x - x) < 64 && Math.abs(other.y - y) < 40);
+      if (e.tag.hidden !== !visible) e.tag.hidden = !visible;
+      if (!visible) continue;
+      e.x = x; e.y = y;
+      e.tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+      placed.push(e);
+    }
   }
 
   enter() {
@@ -73,10 +153,13 @@ export class HUD {
   update(dt, director, SHOTS, fps, quality) {
     const s = this.sim, el = this.el;
 
+    if (this.teamMode !== !!s.teamMode || this.rosterVersion !== s.rosterVersion) this.rebuild();
+
     // 타이머
     const t = s.state === 'race' ? s.timeLeft : s.state === 'finish' ? 0 : s.duration;
     el.timer.textContent = t.toFixed(t < 10 && s.state === 'race' ? 1 : 0).padStart(2, '0');
-    el.timer.classList.toggle('hot', s.state === 'race' && s.fever);
+    const fever = !this.teamMode && s.state === 'race' && s.fever;
+    el.timer.classList.toggle('hot', fever || (this.teamMode && s.state === 'race' && t <= 10));
     el.timerBar.style.transform = `scaleX(${t / s.duration})`;
 
     if (s.state !== this._state) {
@@ -96,29 +179,11 @@ export class HUD {
       el.count.className = s.countdown > 0 ? 'pop' : 'pop go';
     }
 
-    el.fever.classList.toggle('show', s.state === 'race' && s.fever);
-
-    // 개인 순위(상위 8명은 크게, 나머지는 작게 숨김)
-    const list = s.sorted || s.players;
-    const lead = list[0]?.dist || 0;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i], r = this.rowOf.get(p);
-      if (!r) continue;
-      r.style.transform = `translateY(${i * 34}px)`;
-      r.style.opacity = i < 8 ? 1 : 0;
-      r.style.visibility = i < 9 ? 'visible' : 'hidden';
-      r._rk.textContent = i + 1;
-      r._m.textContent = i === 0 ? `${Math.max(0, p.dist).toFixed(0)}m` : `-${(lead - p.dist).toFixed(1)}`;
-      r.classList.toggle('glow', p.glow > 0);
-    }
-
-    // 팀 합계 (흔든 횟수 기준)
-    const sums = this.teams.map((t) => s.players.filter((p) => p.team === t.id).reduce((a, p) => a + Math.floor(p.localSteps), 0));
-    const max = Math.max(1, ...sums);
-    this.teamEls.forEach((e, k) => {
-      e.b.textContent = (sums[k] * METERS_PER_STEP).toFixed(0) + 'm';
-      e.i.style.transform = `scaleX(${sums[k] / max})`;
-    });
+    el.fever.classList.toggle('show', fever);
+    if (this.teamMode) {
+      const standings = this.updateTeams();
+      this.updateTags(director.cam, standings);
+    } else this.updateIndividuals();
 
     // 현재 카메라
     const key = director.shot + (director.auto ? '' : '*');
@@ -132,10 +197,40 @@ export class HUD {
     if (this._fpsT > 0.5) { this._fpsT = 0; el.stats.textContent = `${fps.toFixed(0)} fps · ${Math.round(quality * 100)}%`; }
   }
 
+  updateIndividuals() {
+    const s = this.sim;
+    // 개인 순위(상위 8명은 크게, 나머지는 작게 숨김)
+    const list = s.sorted || s.players;
+    const lead = list[0]?.dist || 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i], r = this.rowOf.get(p);
+      if (!r) continue;
+      r.style.transform = `translateY(${i * 34}px)`;
+      r.style.opacity = i < 8 ? 1 : 0;
+      r.style.visibility = i < 9 ? 'visible' : 'hidden';
+      r._rk.textContent = i + 1;
+      r._m.textContent = i === 0 ? `${Math.max(0, p.dist).toFixed(0)}m` : `-${(lead - p.dist).toFixed(1)}`;
+      r.classList.toggle('glow', p.glow > 0);
+    }
+  }
+
+  renderTeamPodium() {
+    const { podium, teams } = this.el;
+    podium.innerHTML = '<h2>🏆 팀전 최종 순위</h2><div class="squad-results"></div><p>R 키로 다시 시작</p>';
+    const results = podium.querySelector('.squad-results');
+    for (const row of teams.children) results.append(row.cloneNode(true));
+    podium.classList.toggle('show', !!results.children.length);
+  }
+
   showPodium() {
     setTimeout(() => this.sim.state === 'finish' && this.renderPodium(), 2200);
   }
   renderPodium() {
+    if (this.teamMode) {
+      this.updateTeams();
+      this.renderTeamPodium();
+      return;
+    }
     const r = this.sim.finalRanking || [];
     const esc = (s) => String(s).replace(/[<>&"']/g, '');
     const slot = (p, place) => p ? `<div class="pl p${place}"><div class="pn" style="--c:${p.color.getStyle()}">${esc(p.name)}</div><div class="pm">${(Math.floor(p.localSteps) * METERS_PER_STEP).toFixed(0)}m · ${Math.floor(p.localSteps)}회</div><div class="ped">${place}</div></div>` : '';

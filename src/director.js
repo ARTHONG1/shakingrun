@@ -78,7 +78,7 @@ export class CameraDirector {
 
   /** 상위권 무리의 중심과 진행 방향 */
   pack(out, n = 5) {
-    const s = this.sim.sorted || this.sim.players;
+    const s = this.sim.teamMode ? this.sim.squads : this.sim.sorted || this.sim.players;
     out.set(0, 0, 0);
     let k = 0;
     for (let i = 0; i < Math.min(n, s.length); i++) {
@@ -91,7 +91,8 @@ export class CameraDirector {
   }
 
   autoDirect() {
-    const { state, stateTime, sorted, timeLeft, fever } = this.sim;
+    const { state, stateTime, timeLeft, fever } = this.sim;
+    const sorted = this.sim.teamMode ? this.sim.squads : this.sim.sorted;
     const previous = this.lastLeader;
     this.lastLeader = sorted[0];
     if (this.hold) return;
@@ -139,7 +140,7 @@ export class CameraDirector {
     const { sim, _p, _t, _r, _tp, _tl, _c } = this;
     const T = this.shotTime;
     let follow = 3.0, lookFollow = 6.0, targetRoll = 0, fov = 50;
-    const leader = (sim.sorted && sim.sorted[0]) || sim.ghost;
+    const leader = (sim.teamMode ? sim.squads[0] : sim.sorted?.[0]) || sim.ghost;
     const track = sim.track;
     const s0 = sim.sCenter(leader);
     const speed = smoothstep(1, 15, leader.speed || 0);
@@ -152,7 +153,39 @@ export class CameraDirector {
     const sprint = sim.state === 'race' && sim.fever;
     this.rush = motion * speed * (this.shot === 'fpv' ? 1 : this.shot === 'chase' ? 0.6 : 0);
 
-    switch (this.shot) {
+    if (sim.teamMode && sim.squads.length) {
+      // 썰매와 견인 대열의 중간을 겨냥한다. 먼 팀을 한 컷에 우겨 넣지 않는다.
+      const len = Math.min(leader.length, 14), a = T * motion;
+      const group = ['chase','crane','top','duel','orbit'].includes(this.shot);
+      const width = Math.min(1, (sim.squads.length - 1) / 3);
+      if (group) {
+        this.pack(_tl, 8);
+        if (sim.state === 'race') _tl.lerp(_c.set(leader.x, leader.y, leader.z), 0.45);
+      } else {
+        // 선두가 바뀐 근접 컷에서는 다른 대열을 가로질러 이동하지 않는다.
+        if (this.teamFocus !== leader) this.snap = true;
+        _tl.set(leader.x, leader.y, leader.z);
+      }
+      this.teamFocus = leader;
+      // 긴 대열에서도 FPV는 짐칸 뒤에서 출발한다.
+      _tl.addScaledVector(_t, this.shot === 'fpv' ? 1.4 : len * 0.42); _tl.y += 0.9;
+      let back = -9 - width * 5, offset = 3 * Math.sin(a * 0.45), high = 4 + width * 3;
+      switch (this.shot) {
+        case 'orbit': back = Math.cos(0.4 + a * 0.2) * 18; offset = Math.sin(0.4 + a * 0.2) * 18; high = 10; break;
+        case 'crane': high = 14 - Math.min(6, a * 1.3); back -= 2; break;
+        case 'top': back = -1; high = 15 + len * 0.7; offset = 0; break;
+        case 'front': back = 7 + len * 0.72; high = 3.7; offset = side * 3.8; break;
+        case 'side': back = Math.sin(a * 0.6 - 1.5) * 4; offset = side * (7 + len * 0.45); high = 3.2; break;
+        case 'fpv': back = -5.7; high = 2.2; offset = side * 2.4; break;
+        case 'duel': back = 9 + len * 0.5; high = 7; offset = side * 6; break;
+        case 'winner': back = 9 * Math.cos(a * 0.36); offset = 9 * Math.sin(a * 0.36); high = 4; break;
+      }
+      _tp.copy(_tl).addScaledVector(_t, back).addScaledVector(_r, offset);
+      _tp.y += high;
+      follow = lookFollow = 7;
+      fov = group ? 55 : 49;
+      this._topUp = false;
+    } else switch (this.shot) {
       case 'orbit': {
         const intro = sim.state === 'intro';
         if (intro) track.sample(18, _p, _t, _r);

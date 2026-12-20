@@ -240,7 +240,7 @@ export class Runners {
       const ph = r.phase;
       const stride = Math.sin(ph), lift = Math.cos(ph);
       const bob = run * (0.082 * stride * stride - 0.016) + (r.pose === 'win' ? 0.12 * Math.abs(Math.sin(time * 5)) : 0);
-      const lean = r.pose === 'ready' ? 0.35 : run * (0.16 + Math.min(0.12, r.speed * 0.006));
+      const lean = r.pose === 'ready' ? 0.35 : run * ((r.pulling ? 0.35 : 0.16) + Math.min(0.12, r.speed * 0.006));
 
       // 루트: 위치 → 방향 → 상하 흔들림 → 기울기
       _root.makeRotationY(r.yaw);
@@ -304,6 +304,8 @@ export class Runners {
           sw = -2.7 + Math.sin(time * 6 + k) * 0.15; elbow = -0.3; spread = -0.35;
         } else if (r.pose === 'ready') {
           sw = -side * 0.5; elbow = -1.4; spread = 0.12;
+        } else if (r.pulling && r.pose === 'run') {
+          sw = 0.5 - side * stride * 0.44 * run; elbow = -1.2; spread = 0.06;
         } else {
           // 팔은 같은 쪽 다리와 반대로 흔든다
           sw = (0.18 - side * stride * 0.86) * run + Math.sin(time * 1.5 + i) * 0.03 * (1 - run);

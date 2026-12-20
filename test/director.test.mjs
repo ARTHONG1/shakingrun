@@ -38,6 +38,20 @@ for (const n of [0,1,40]) {
     assert.equal(d.shot,key); assert.ok(camera.matrixWorld.elements.every(Number.isFinite));
   }
 }
+// 긴 견인 대열과 빈번한 선두 교체에서도 썰매가 화면 밖으로 밀려나지 않아야 한다.
+for (let n = 2; n <= 8; n++) {
+  const {sim,camera,director} = setup(0);
+  camera.aspect = 4/3;
+  sim.teamMode = true;
+  sim.setRoster(demoRoster(40,n),n);
+  sim.startCountdown();
+  for (let i=1; i<=64*30; i++) {
+    sim.update(1/30); director.update(1/30,i/30);
+    if (sim.state === 'race') assert.ok(inFrame(camera,sim.squads[0]),
+      `${n} teams, ${director.shot} at ${sim.stateTime}: ${point.toArray()}`);
+  }
+}
+console.log('Camera: 40 runners, 2–8 teams, lead sled framing OK');
 const {sim,camera,director:d} = setup(8);
 sim.state = 'race'; sim.stateTime=6;
 d.cutTo('chase'); d.shotTime=4; d.update(1/60,6);

@@ -26,7 +26,9 @@ export class Room {
     this.players = new Map(); // id → {id,name,team,raw,score,seen,last}
     this.order = [];
     this.round = 0;
-    this.teams = sim.teamCount;
+    this.teams = 1;
+    this.choosing = !!session.chooseMode;
+    this.soloItems = items?.on ?? true;
     this.stateAt = Date.now();
     this.lastState = sim.state;
     this.sendT = 0;
@@ -36,6 +38,7 @@ export class Room {
     this.name = P.cleanRoom(session.name);
     this.nameT = -Infinity;
     if (session.resume) this.restore(session);
+    else this.applyRoster();
     this.save();
     const all = P.brokerList();
     this.relay = all.find(P.isRelay);
@@ -68,11 +71,17 @@ export class Room {
   }
 
   restore(s) {
-    Object.assign(this, { code: s.code, tag: s.tag, round: s.round, teams: s.teams, stateAt: s.stateAt });
-    for (const p of s.players) this.players.set(p.id, { ...p, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
+    // 구버전의 자동 색상 그룹은 실제 팀전이 아니므로 개인전으로 이어간다.
+    this.teams = s.teamMode && Number.isInteger(s.teams) && s.teams >= 2 && s.teams <= 8 ? s.teams : 1;
+    this.choosing = !!s.choosing && !s.players.length && s.state === 'intro';
+    this.soloItems = s.soloItems ?? s.itemsOn ?? true;
+    this.round = s.round;
+    for (const p of s.players) this.players.set(p.id, { ...p, team: p.team >= 0 && p.team < this.teams ? p.team : 0,
+      score: this.teams > 1 ? p.raw : p.score, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
     this.order = s.players.map((p) => p.id);
     this.sim.duration = s.duration || this.sim.duration;
-    if (this.items) { this.items.on = s.itemsOn ?? true; this.items.load(s.items); }
+    if (this.items && this.teams === 1) { this.items.on = this.soloItems; this.items.load(s.items); }
+    else this.items?.setOn(false);
     this.applyRoster();
     let el = Math.max(0, (Date.now() - s.stateAt) / 1000);
     if (s.state === 'countdown' && el >= 4) { s.state = 'race'; el -= 4; }
@@ -87,7 +96,8 @@ export class Room {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), name: this.name, code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
-        state: this.sim.state, stateAt: this.stateAt, itemsOn: this.items?.on, items: this.items?.dump(),
+        teamMode: this.teams > 1, choosing: this.choosing, soloItems: this.soloItems,
+        state: this.sim.state, stateAt: this.stateAt, items: this.items?.dump(),
         players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, score: sp ? sp.localSteps : p.score }; }),
       }));
     } catch {}
@@ -105,18 +115,17 @@ export class Room {
 
   simP(id) { return this.sim.players.find((p) => p.id === id); }
   applyRoster() {
+    this.sim.teamMode = this.teams > 1;
     this.sim.setRoster(this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, team: p.team, score: p.score }; }), this.teams);
     this.onRoster?.();
   }
   setTeams(n) {
+    if (!Number.isInteger(n) || n < 1 || n > 8 || this.order.length || this.sim.state !== 'intro') return false;
     this.teams = n;
-    const cnt = new Array(8).fill(0);
-    this.order.forEach((id, i) => { const p = this.players.get(id); p.team = i % n; cnt[p.team]++; });
-    this.applyRoster(); this.save(); this.sendT = 0;
-  }
-  cycleTeam(id) {
-    const p = this.players.get(id); if (!p) return;
-    p.team = (p.team + 1) % this.teams; this.applyRoster(); this.save(); this.sendT = 0;
+    this.choosing = false;
+    this.items?.setOn(n === 1 && this.soloItems);
+    this.applyRoster(); this.save(); this.broadcast();
+    return true;
   }
   remove(id) {
     if (!this.players.delete(id)) return;
@@ -133,10 +142,8 @@ export class Room {
     if (m.t === 1) { // HELLO
       if (!m.name) return;
       if (!p) {
-        if (this.order.length >= P.MAX_PLAYERS) return;
-        const cnt = new Array(this.teams).fill(0);
-        for (const q of this.players.values()) cnt[q.team % this.teams]++;
-        p = { id: m.id, name: m.name, team: cnt.indexOf(Math.min(...cnt)), raw: 0, score: 0, seen: now, last: now };
+        if (this.choosing || this.order.length >= P.MAX_PLAYERS || m.team >= this.teams) return;
+        p = { id: m.id, name: m.name, team: m.team, raw: 0, score: 0, seen: now, last: now };
         this.players.set(m.id, p); this.order.push(m.id);
         this.applyRoster(); this.save();
       } else if (p.name !== m.name) { p.name = m.name; this.applyRoster(); }
@@ -152,10 +159,10 @@ export class Room {
       if (m.raw > Math.ceil(12 * elapsed) + 6 || d > Math.ceil(12 * (now - p.last) / 1000) + 6) return;
       p.raw += d; p.last = now;
       const sp = this.simP(m.id);
-      if (sp) { sp.localSteps += d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1); sp.glow = Math.max(sp.glow, 0); }
+      if (sp) sp.localSteps = this.sim.teamMode ? p.raw : sp.localSteps + d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
     } else if (m.t === 4 && p) { // USE: 폰의 아이템 버튼
       p.seen = now;
-      if (m.round === this.round) this.items?.use(m.id, m.item);
+      if (!this.sim.teamMode && m.round === this.round) this.items?.use(m.id, m.item);
     } else if (m.t === 3 && p) p.seen = -Infinity; // BYE: 명단은 유지(다시 들어오면 이어서)
   }
 
@@ -186,7 +193,10 @@ export class Room {
   }
   /** 산타 등장·공격 결과 같은 순간 소식 */
   sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids, this.tag)); }
-  setItems(on) { this.items?.setOn(on); this.save(); }
+  setItems(on) {
+    if (this.sim.teamMode) return;
+    this.soloItems = on; this.items?.setOn(on); this.save();
+  }
   broadcast() {
     const sim = this.sim;
     const list = (sim.sorted || sim.players).map((sp, i) => ({ id: sp.id, rank: i + 1, team: sp.teamIdx, raw: Math.floor(sp.localSteps) }));

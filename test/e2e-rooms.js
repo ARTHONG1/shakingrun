@@ -11,6 +11,7 @@ async (page) => {
       await t.goto(url);
       await t.locator('#roomName').fill(name);
       await t.getByRole('button', {name:'선생님 방 만들기'}).click();
+      await t.locator('#lbConfirm').click({timeout:15000});
       await t.locator('#lbCode').waitFor({timeout:15000});
       return t;
     }
@@ -28,6 +29,7 @@ async (page) => {
     b.once('dialog', d => d.accept());
     await b.locator('#changeCode').click();
     await b.waitForFunction(old => window.__game?.room && window.__game.room.code !== old, second);
+    await b.locator('#lbConfirm').click();
     check((await b.locator('#lbName').textContent()).includes('나반'), '번호 변경 후 이름 유실');
     await a.reload(); await a.locator('#lbCode').waitFor();
     check(original === await a.evaluate(() => window.__game.room.studentUrl),'새로고침 후 다른 방');

@@ -4,6 +4,7 @@ import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terra
 import { buildSky } from './world/sky.js';
 import { buildProps } from './world/props.js';
 import { Runners } from './runners.js';
+import { TeamSleds } from './sleds.js';
 import { RaceSim, TEAMS, demoRoster } from './sim.js';
 import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
 import { Dust, buildSnowfall } from './particles.js';
@@ -24,7 +25,7 @@ installAtmosphereFog();
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo'); // ?demo → 가짜 선수로 시연
 const PLAYER_COUNT = Math.min(MAX_PLAYERS, +(params.get('n') || 24));
-const TEAM_COUNT = [1,2,3,4,5,6,8].includes(+params.get('teams')) ? +params.get('teams') : 4;
+const TEAM_COUNT = DEMO && params.get('mode') === 'team' ? (/^[2-8]$/.test(params.get('teams')) ? +params.get('teams') : 4) : 1;
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -67,7 +68,18 @@ props.group.traverse((o) => { if (o.userData.flicker) fires.push(o); if (o.userD
 console.log(`[world] built in ${(performance.now() - t0).toFixed(0)}ms, track ${track.length.toFixed(0)}m`);
 
 // --- 선수: 최대 인원만큼 미리 잡아 두고 들어온 만큼만 그린다
-const sim = new RaceSim(track, heightFn, DEMO ? demoRoster(PLAYER_COUNT, TEAM_COUNT) : [], TEAM_COUNT);
+const sim = new RaceSim(track, heightFn, [], TEAM_COUNT);
+if (DEMO) {
+  sim.teamMode = TEAM_COUNT > 1;
+  sim.setRoster(demoRoster(PLAYER_COUNT, TEAM_COUNT));
+}
+let sleds;
+function syncMode() {
+  if (sim.teamMode) sleds ??= new TeamSleds(scene, sim);
+  runners.tags.visible = !sim.teamMode;
+  document.getElementById('btnItems').hidden = sim.teamMode;
+  itemHud.render();
+}
 const runners = new Runners(MAX_PLAYERS);
 runners.setColors(sim.players);
 scene.add(runners.group);
@@ -82,7 +94,7 @@ const post = new Post(renderer, scene, camera);
 const hud = new HUD(sim, TEAMS);
 
 // --- 아이템전: 산타가 정해진 시간마다 선물을 떨어뜨린다(?items=0 끔, ?items=1 켬; 없으면 저장된 방 설정)
-const items = new Items(sim, { on: params.get('items') !== '0', auto: DEMO });
+const items = new Items(sim, { on: !sim.teamMode && params.get('items') !== '0', auto: DEMO });
 const fx = new ItemFX(scene, sim, items, director);
 const itemHud = new ItemHUD(sim, items, hud);
 items.listen((ev) => { fx.on(ev); itemHud.on(ev); });
@@ -96,18 +108,18 @@ let room = null, lobby = null;
 function openRoom(session) {
   panel.open = false;
   document.getElementById('mixSlot').append(panel);
-  if (DEMO) { hud.enter(); refreshMix(); return; }
+  if (DEMO) { syncMode(); hud.enter(); refreshMix(); return; }
   sim.online = true;
   lobby = new Lobby(sim, TEAMS);
   room = new Room(sim, {
-    session,
+    session: { ...session, chooseMode: !session.resume },
     onCollision: () => { document.getElementById('collision').hidden = false; },
-    onRoster: () => { runners.setColors(sim.players); hud.rebuild(); lobby.render(); },
+    onRoster: () => { syncMode(); runners.setColors(sim.players); hud.rebuild(); lobby.render(); },
     onNet: (on) => lobby.net(on),
     items,
   });
   // 주소에 ?items=0/1 을 직접 쓰면 저장된 방 설정보다 우선한다
-  if (params.has('items')) items.setOn(params.get('items') !== '0');
+  if (params.has('items')) room.setItems(params.get('items') !== '0');
   lobby.attach(room);
   lobby.net(room.link.online);
   document.getElementById('changeCode').onclick = () => {
@@ -214,14 +226,14 @@ hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
 function toggleItems() {
-  if (sim.state === 'race') return; // 경기 중에는 바꾸지 않는다
+  if (sim.teamMode || room?.choosing || sim.state === 'race') return;
   if (room) room.setItems(!items.on); else items.setOn(!items.on);
   itemHud.render();
 }
 itemHud.onToggle = toggleItems;
 
 addEventListener('keydown', (e) => {
-  if (document.getElementById('resources').open || (e.key === ' ' && e.target.id === 'lbGuide')) return;
+  if (room?.choosing || document.getElementById('resources').open || (e.key === ' ' && e.target.matches('button,summary'))) return;
   if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button,summary')) || (e.key === ' ' && panel.contains(e.target))) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
@@ -256,6 +268,7 @@ function frame(now = performance.now()) {
   lobby?.update(dt);
   fx.update(dt, time);
   director.update(dt, time);
+  sleds?.update(dt, time);
   runners.update(sim.players, time, camera.position);
   // 줌과 해상도가 바뀌어도 파티클이 같은 월드 크기를 유지한다.
   const scale = renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.5;
@@ -314,4 +327,4 @@ function frame(now = performance.now()) {
 }
 frame();
 
-window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get room() { return room; }, get lobby() { return lobby; }, items, fx, get fps() { return fps; }, get quality() { return quality; } };
+window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, get fps() { return fps; }, get quality() { return quality; } };

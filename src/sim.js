@@ -32,6 +32,8 @@ export class RaceSim {
     this.track = track;
     this.heightFn = heightFn;
     this.teamCount = teamCount;
+    this.teamMode = false;
+    this.squads = [];
     this.duration = 60;
     this.timeLeft = this.duration;
     this.state = 'intro'; // intro → countdown → race → finish
@@ -77,11 +79,11 @@ export class RaceSim {
         };
         if (this.state === 'race' || this.state === 'finish') { p.steps = p.prevSteps = Math.floor(p.localSteps); }
       }
-      const team = TEAMS[r.team % TEAMS.length];
+      const team = TEAMS[(teamCount === 1 ? i : r.team) % TEAMS.length];
       const lane = i % 8, row = Math.floor(i / 8);
       const fresh = p.lat === null;
       Object.assign(p, {
-        name: r.name, num: i + 1, team: team.id, teamIdx: r.team % TEAMS.length, color: new THREE.Color(team.color),
+        name: r.name, num: i + 1, team: team.id, teamIdx: r.team % TEAMS.length, color: new THREE.Color(team.color), pulling: this.teamMode,
         lane0: ((lane + 0.5) / 8 - 0.5) * (TRACK_WIDTH - 2.4), row,
       });
       if (fresh) {
@@ -94,7 +96,21 @@ export class RaceSim {
     this.rows = Math.ceil(this.players.length / 8);
     this.sorted = [...this.players];
     this.rosterVersion = (this.rosterVersion || 0) + 1;
-    this.layout(0);
+    const prev = this.squads;
+    this.squads = [];
+    if (this.teamMode) {
+      for (let i = 0; i < teamCount; i++) {
+        const members = this.players.filter(p => p.teamIdx === i);
+        if (!members.length) continue;
+        const s = prev.find(q => q.teamIdx === i) || { teamIdx: i, team: TEAMS[i].id,
+          name: TEAMS[i].label, color: members[0].color, dist: 0, speed: 0, rank: 1 };
+        s.members = members;
+        s.lat = (i - (teamCount - 1) / 2) * Math.min(4.8, (TRACK_WIDTH - 1) / teamCount);
+        s.length = 3.6 + Math.floor((members.length - 1) / 2) * 1.85;
+        this.squads.push(s);
+      }
+      this.pull(0, this.state === 'intro');
+    } else this.layout(0);
   }
 
   /** 새로고침 복구: 진행 중이던 경기 상태와 경과 시간으로 되돌린다 */
@@ -110,7 +126,8 @@ export class RaceSim {
       p.pose = state === 'race' ? 'run' : state === 'countdown' ? 'ready' : 'idle';
     }
     if (state === 'finish') this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
-    this.layout(0);
+    if (this.teamMode) this.pull(0, true);
+    else this.layout(0);
   }
 
   reset() {
@@ -122,11 +139,12 @@ export class RaceSim {
       p.steps = 0; p.localSteps = 0; p.rateEst = 0; p.prevSteps = 0; p.hist = [0]; p.dist = -p.row * 2.2; p.vel = 0;
       p.lat = p.lane0; p.pose = 'idle'; p.rank = p.num; p.glow = 0;
     }
-    this.layout(0);
+    if (this.teamMode) this.pull(0, true);
+    else this.layout(0);
   }
 
   startCountdown() {
-    if (this.state !== 'intro' || !this.players.length) return;
+    if (this.state !== 'intro' || !this.players.length || (this.teamMode && this.squads.length < 2)) return;
     this.state = 'countdown';
     this.stateTime = 0;
     this.countdown = 3;
@@ -153,7 +171,7 @@ export class RaceSim {
       }
     } else if (this.state === 'race') {
       this.timeLeft = Math.max(0, this.duration - this.stateTime);
-      this.fever = this.timeLeft <= 10;
+      this.fever = !this.teamMode && this.timeLeft <= 10;
       if (!this.online) this.fakeInput(dt);
       if (this.timeLeft <= 0) {
         this.state = 'finish';
@@ -165,6 +183,8 @@ export class RaceSim {
       // 늦게 도착한 마지막 흔들기(최대 1.5초)까지 반영한 뒤 순위를 확정한다
       if (this.stateTime < 1.5) this.finalRanking = [...this.players].sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps));
     }
+
+    if (this.teamMode) return this.pull(dt);
 
     // 0.5초마다 네트워크 동기화가 일어나는 것을 흉내
     this.netTimer += dt;
@@ -226,6 +246,46 @@ export class RaceSim {
       if (this.fever) r *= 2; // 피버 타임 2배
       p.localSteps += r * dt * (this.multOf ? this.multOf(p) : 1); // 아이템 효과(썰매·별·느림)
     }
+  }
+
+  pull(dt, snap = false) {
+    // 전체 참가 규모에 맞춰 화면상 보폭만 조정한다. 전 팀 공통이며 출발 후엔 고정한다.
+    if (this.state === 'intro') this.sledScale = METERS_PER_STEP / Math.max(1, this.players.length / Math.max(1, this.squads.length));
+    for (const s of this.squads) {
+      let sum = 0;
+      for (const p of s.members) { p.steps = Math.floor(p.localSteps); sum += p.steps; }
+      s.localSteps = sum;
+      // 무거운 썰매가 힘을 받아 출발하고, 실제 누적값을 넘기지 않고 멈춘다.
+      const target = sum * this.sledScale;
+      if (snap) { s.dist = target; s.speed = 0; }
+      const gap = target - s.dist;
+      s.speed += (Math.max(0, gap * 2.4) - s.speed) * damp(5, dt);
+      s.dist = Math.min(target, s.dist + s.speed * dt);
+      this.place(s, s.dist, s.lat);
+    }
+    this.squads.sort((a,b) => b.localSteps - a.localSteps || a.teamIdx - b.teamIdx);
+    for (let i = 0; i < this.squads.length; i++) {
+      const s = this.squads[i], prev = this.squads[i - 1];
+      s.rank = prev?.localSteps === s.localSteps ? prev.rank : i + 1;
+      const span = Math.min(0.65, 3.6 / this.teamCount);
+      for (let j = 0; j < s.members.length; j++) {
+        const p = s.members[j];
+        const side = j % 2 ? 1 : j === s.members.length - 1 ? 0 : -1;
+        p.rank = s.rank; p.speed = p.vel = s.speed; p.dist = s.dist;
+        p.lat = s.lat + side * span;
+        this.place(p, s.dist + 3.6 + Math.floor(j / 2) * 1.85, p.lat);
+        if (this.state === 'finish' && p.speed < 0.4) p.pose = s.rank === 1 ? 'win' : 'idle';
+        if (p.speed > 0.1) p.phase += (1.4 + Math.min(p.speed, 15) * 0.17) * Math.PI * dt;
+      }
+    }
+    this.sorted.sort((a,b) => a.rank - b.rank || a.num - b.num);
+  }
+
+  place(obj, distance, lateral) {
+    const { _p, _t, _r } = this;
+    this.track.sample(START_S + distance, _p, _t, _r);
+    obj.x = _p.x + _r.x * lateral; obj.y = _p.y; obj.z = _p.z + _r.z * lateral;
+    obj.yaw = Math.atan2(_t.x, _t.z);
   }
 
   /** 거리·차선 → 월드 좌표 */

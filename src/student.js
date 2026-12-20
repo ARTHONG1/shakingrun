@@ -22,7 +22,7 @@ function qrTag(room) {
   const k = q.get('k');
   return /^\d{1,5}$/.test(k) && validTag(+k) ? +k : null;
 }
-let me = null; // {room,id,name,round,raw,tag,at}
+let me = null; // {room,id,name,round,raw,tag,teams,team,at}
 if (q.get('join') === '1') {
   store(KEY, null); store('sr_name', null);
   q.delete('join'); updateUrl(); // 한 번만 적용: 입장 뒤 새로고침은 같은 선수로
@@ -42,7 +42,65 @@ let startedAt, openedAt, seenAt, unlistedAt, sentRaw, sentAt, helloAt;
 let preferred = read('sr_broker');
 if (!P.PUBLIC.includes(preferred)) preferred = null;
 
-// ---- 입장 화면
+// ---- 입장 화면: 방 번호만으로 먼저 구독한다. 선택과 입장 확인 전에는 HELLO를 보내지 않는다.
+let lobby = null;
+const freshState = () => link?.active && seenAt != null && performance.now() - seenAt < 4000;
+function discover() {
+  if (me) return;
+  const room = $('iRoom').value.trim(), tag = qrTag(room);
+  if (link && lobby?.room === room) return;
+  disconnect(false);
+  full = false; lobby = null;
+  $('roomStatus').textContent = $('jWarn').textContent = '';
+  resetPicker();
+  if (!/^\d{4}$/.test(room) || tag === null) return;
+  lobby = { room, tag, teams: 0, team: -1, pending: '' };
+  connect(room);
+}
+function resetPicker() {
+  if (lobby) { lobby.teams = 0; lobby.team = -1; }
+  $('teamPick').hidden = true;
+  $('teamGrid').textContent = '';
+  $('bJoin').disabled = false;
+}
+function showTeams(m) {
+  const grid = $('teamGrid');
+  if (lobby.teams !== m.teams) {
+    resetPicker();
+    lobby.teams = m.teams;
+    $('jWarn').textContent = '';
+    if (m.teams > 1) {
+      $('teamPick').hidden = false;
+      $('bJoin').disabled = true;
+      grid.style.setProperty('--cols', m.teams === 5 || m.teams === 6 ? 3 : Math.min(m.teams, 4));
+      TEAM_NAMES.slice(0, m.teams).forEach((name, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.dataset.team = i; b.style.setProperty('--team', P.TEAM_COLORS[i]);
+        b.setAttribute('aria-pressed', 'false');
+        b.textContent = name; b.append(document.createElement('small'));
+        b.onclick = () => {
+          if (!lobby || !freshState() || grid.children[i] !== b) return;
+          lobby.team = i;
+          for (const button of grid.children) button.setAttribute('aria-pressed', String(button === b));
+          $('bJoin').disabled = false;
+          $('jWarn').textContent = '';
+        };
+        grid.append(b);
+      });
+    }
+  }
+  if (m.teams > 1) {
+    const counts = Array(m.teams).fill(0);
+    for (const p of m.list) counts[p.team]++;
+    counts.forEach((n, i) => {
+      const count = grid.children[i].lastElementChild;
+      if (count.textContent !== `${n}명`) count.textContent = `${n}명`;
+    });
+  }
+  netText();
+}
+$('iRoom').oninput = discover;
+$('iName').oninput = () => { if (lobby) lobby.pending = ''; $('jWarn').textContent = ''; };
 $('iRoom').value = q.get('r') || me?.room || '';
 $('iName').value = me?.name || '';
 if (!me && q.get('r')) $('iName').focus();
@@ -54,16 +112,38 @@ $('bJoin').onclick = (e) => {
   if (!name) return ($('jWarn').textContent = '별명이나 번호를 적어 주세요.');
   const tag = qrTag(room);
   if (tag === null) return ($('jWarn').textContent = '입장 링크가 잘못됐어요. QR을 다시 찍어 주세요.');
-  if (room !== q.get('r')) { q.set('r', room); q.delete('k'); updateUrl(); }
-  me = { room, name, id: crypto.getRandomValues(new Uint32Array(1))[0] || 1, round: -1, raw: 0, tag };
-  save(); start();
+  discover();
+  if (lobby.teams > 1 && lobby.team < 0) return;
+  // iOS의 권한 요청은 비동기 STATE 수신이 아니라 실제 터치 안에서 실행해야 한다.
+  if (needPerm) askMotion();
+  if (!freshState()) {
+    lobby.pending = name;
+    netText(); return;
+  }
+  join(name);
 };
 
+function join(name) {
+  const { room, tag, teams, team } = lobby;
+  if (room !== q.get('r')) { q.set('r', room); q.delete('k'); updateUrl(); }
+  me = lobby.returning || { room, id: crypto.getRandomValues(new Uint32Array(1))[0] || 1, round: -1, raw: 0 };
+  Object.assign(me, { name, tag, teams, team: teams === 1 ? 0 : team });
+  save(); start();
+}
 function start() {
+  lobby = null;
+  resetPicker();
+  $('roomStatus').textContent = '';
   $('vJoin').classList.remove('on'); $('vPlay').classList.add('on');
   $('me').textContent = me.name;
+  if (!link) connect(me.room);
   startedAt = performance.now();
-  const down = P.topicDown(me.room);
+  draw(); wake(); tick();
+  if (!motionOn && !needPerm) listenMotion();
+}
+function connect(room) {
+  startedAt = performance.now(); roomName = '';
+  const down = P.topicDown(room);
   link = new Link({
     urls: P.brokerList(), mode: 'one', preferred, staged: 2, stageDelay: 3500,
     subs: [down],
@@ -78,9 +158,6 @@ function start() {
     maxAge: (u) => (P.isRelay(u) ? 50 * 60e3 : 0), rotateOk: () => st !== 2,
   });
   timer = setInterval(tick, 250);
-  draw(); wake();
-  // 권한 응답이 늦어져도 방 찾기와 돌아가기 버튼을 막지 않는다.
-  if (!motionOn) needPerm ? askMotion() : listenMotion();
 }
 
 function disconnect(bye) {
@@ -92,22 +169,39 @@ function disconnect(bye) {
 function leave(reason = '') {
   if (!me) return;
   disconnect(!reason);
-  gotItems({ round: me.round, on: false, list: [] });
+  clearPlay();
   me = null; store(KEY, null); store('sr_name', null);
   q.delete('r'); q.delete('k'); updateUrl();
-  st = tleft = duration = usedItem = 0; listed = full = false; roomName = '';
-  $('rank').textContent = $('team').textContent = '';
-  clearTimeout(toastT); $('toast').classList.remove('show');
-  document.body.classList.remove('fever', 'shake', 'frost', 'slow');
-  $('vPlay').classList.remove('on'); $('vJoin').classList.add('on');
+  $('iRoom').value = ''; discover();
   $('jWarn').textContent = reason;
-  $('iRoom').value = ''; $('iRoom').focus();
+  $('iRoom').focus();
 }
 $('bLeave').onclick = () => leave();
+function clearItems() {
+  gotItems({ round: me.round, on: false, list: [] });
+  usedItem = 0;
+  clearTimeout(toastT); $('toast').classList.remove('show'); $('toast').textContent = '';
+  document.body.classList.remove('fever', 'shake', 'frost', 'slow');
+}
+function clearPlay() {
+  clearItems();
+  st = tleft = duration = 0; listed = full = false;
+  unlistedAt = null; helloAt = sentAt = -Infinity; sentRaw = -1;
+  $('rank').textContent = $('team').textContent = $('teamTotal').textContent = '';
+  $('vPlay').classList.remove('on'); $('vJoin').classList.add('on');
+}
 
 function netText() {
   const now = performance.now();
-  const fresh = link?.active && seenAt != null && now - seenAt < 4000;
+  const fresh = freshState();
+  if (lobby) {
+    if (!fresh && lobby.teams) { resetPicker(); startedAt = now; }
+    const status = fresh ? (lobby.teams > 1 ? `팀전 · ${lobby.teams}개 팀` : '개인전')
+      : now - startedAt < 8000 ? '선생님 화면 찾는 중…' : '방 번호를 확인해 주세요. 다시 연결하고 있어요.';
+    const text = roomName ? `${roomName} · ${status}` : status;
+    if ($('roomStatus').textContent !== text) $('roomStatus').textContent = text;
+    return;
+  }
   const status = fresh ? (listed ? '연결됨' : full ? '정원 초과' : '입장 중…')
     : now - startedAt < 6000 ? '선생님 화면 찾는 중…' : '다시 연결하는 중…';
   $('dot').className = fresh && listed ? 'ok' : '';
@@ -121,20 +215,44 @@ function netText() {
 
 function recv(b) {
   const m = P.decode(b);
-  if (!m || !validTag(m.tag) || (me.tag !== -1 && m.tag !== me.tag)) return;
+  const session = me || lobby;
+  if (!session || !m || !validTag(m.tag) || (session.tag !== -1 && m.tag !== session.tag)) return;
   if (m.t !== 10) {
-    if (m.tag !== me.tag) return;
-    if (m.t === 11 && m.id === me.id) leave(m.why === 2 ? '선생님이 방을 종료했어요.' : m.why ? '새 방의 QR을 다시 찍어 주세요.' : '선생님이 명단에서 뺐어요.');
-    else if (m.t === 14) { roomName = m.name || ''; netText(); }
-    else if (m.t === 12 && st === 2 && listed) gotItems(m);
-    else if (m.t === 13 && listed) gotEvent(m);
+    if (m.tag !== session.tag) return;
+    if (m.t === 14) { roomName = m.name || ''; netText(); return; }
+    if (!me) return;
+    if (m.t === 11 && m.id === me.id) return leave(m.why === 2 ? '선생님이 방을 종료했어요.' : m.why ? '새 방의 QR을 다시 찍어 주세요.' : '선생님이 명단에서 뺐어요.');
+    if (me.teams !== 1 || !listed || st !== 2) return;
+    if (m.t === 12) gotItems(m);
+    else if (m.t === 13) gotEvent(m);
     return;
   }
   if (m.st > 3 || m.teams < 1 || m.teams > TEAM_NAMES.length || m.list.length > P.MAX_PLAYERS) return;
   // 수동 입장은 첫 STATE로 교사 고정. 시간이 지나거나 중계 서버를 바꿔도 다른 교사로 넘어가지 않는다.
-  if (me.tag === -1) { me.tag = m.tag; save(); }
+  if (session.tag === -1) { session.tag = m.tag; if (me) save(); }
   seenAt = performance.now();
+  if (lobby) {
+    const name = lobby.pending;
+    lobby.pending = '';
+    full = m.list.length >= P.MAX_PLAYERS;
+    showTeams(m);
+    if (!name || m.teams !== 1 || name !== P.cleanName($('iName').value) || lobby.room !== $('iRoom').value.trim()) return;
+    join(name);
+  }
   const mine = m.list.find((p) => p.id === me.id);
+  // 명단이 있으면 선생님이 바꾼 배정을 우선한다. 명단이 없고 팀 구성이 바뀌면 다시 선택한다.
+  if (!mine && m.teams > 1 && (me.teams !== m.teams || !Number.isInteger(me.team) || me.team < 0 || me.team >= m.teams)) {
+    clearPlay();
+    lobby = { room: me.room, tag: me.tag, teams: 0, team: -1, pending: '', returning: me };
+    $('iRoom').value = me.room; $('iName').value = me.name;
+    me = null; store(KEY, null);
+    showTeams(m); return;
+  }
+  const team = mine ? mine.team : m.teams === 1 ? 0 : me.team;
+  if (me.teams !== m.teams || me.team !== team) {
+    if (m.teams > 1) clearItems();
+    me.teams = m.teams; me.team = team; save();
+  }
   if (m.round !== me.round || st !== m.st) counter.reset();
   if (m.round !== me.round || (m.st === 0 && me.raw)) {
     gotItems({ round: me.round, on: false, list: [] });
@@ -153,10 +271,21 @@ function recv(b) {
     if (Date.now() - me.at > 60000) save();
     const t = $('team'); t.textContent = m.teams > 1 ? TEAM_NAMES[mine.team] : '개인전';
     t.style.background = P.TEAM_COLORS[mine.team];
-    $('rank').textContent = `${mine.rank}등 / ${m.list.length}명 · ${(mine.raw * 2.1).toFixed(0)}m`;
+    if (m.teams > 1) {
+      const totals = new Map();
+      for (const p of m.list) totals.set(p.team, (totals.get(p.team) || 0) + p.raw);
+      const total = totals.get(team), scores = [...totals.values()];
+      const rank = 1 + scores.filter(n => n > total).length;
+      const tie = scores.filter(n => n === total).length > 1;
+      $('teamTotal').textContent = `우리 팀 합계 ${total}회`;
+      $('rank').textContent = `우리 팀 ${tie ? '공동 ' : ''}${rank}등 / ${totals.size}팀`;
+    } else {
+      $('teamTotal').textContent = '';
+      $('rank').textContent = `${mine.rank}등 / ${m.list.length}명 · ${(mine.raw * 2.1).toFixed(0)}m`;
+    }
   } else {
     unlistedAt ??= seenAt;
-    $('team').textContent = $('rank').textContent = '';
+    $('team').textContent = $('rank').textContent = $('teamTotal').textContent = '';
   }
   draw(); netText();
 }
@@ -207,7 +336,7 @@ function gotEvent(m) {
   else if (mine && m.kind === P.EV.star) { toast('⭐ 별이 튕겨냈다!'); buzz(60); }
 }
 $('bItem').onclick = () => {
-  if (!myItem || st !== 2 || !link || !me) return;
+  if (!myItem || st !== 2 || !link || me?.teams !== 1) return;
   if (!listed || !validTag(me.tag) || seenAt == null || !link.publish(P.topicUp(me.room), P.use(me.id, me.round, myItem, me.tag))) {
     return toast('연결되면 다시 눌러 주세요.');
   }
@@ -219,11 +348,13 @@ $('bItem').onclick = () => {
 
 function draw() {
   const msg = $('msg');
-  document.body.classList.toggle('fever', st === 2 && tleft <= 10);
+  const fever = me.teams === 1 && st === 2 && tleft <= 10;
+  $('ownLabel').hidden = !(me.teams > 1);
+  document.body.classList.toggle('fever', fever);
   if (!listed) msg.textContent = full ? '입장 대기 중' : '입장하는 중…';
   else if (st === 0) msg.textContent = '입장 완료! 출발을 기다려요';
   else if (st === 1) msg.textContent = `준비! ${Math.max(1, Math.ceil(tleft - 1))}`;
-  else if (st === 2) msg.textContent = tleft <= 10 ? `🎄 피버 ×2 · ${tleft.toFixed(0)}초` : `흔들어! ${tleft.toFixed(0)}초`;
+  else if (st === 2) msg.textContent = fever ? `🎄 피버 ×2 · ${tleft.toFixed(0)}초` : `흔들어! ${tleft.toFixed(0)}초`;
   else msg.textContent = '경기 끝! 선생님 화면을 봐요';
   if (st !== 2 && (myItem || myFlags)) gotItems({ round: me.round, on: false, list: [] });
   $('big').textContent = me.raw;
@@ -232,7 +363,7 @@ function draw() {
 
 // ---- 전송: 입장 알림(명단에 오를 때까지 1.5초마다, 그 뒤 10초마다) + 누적 횟수(바뀌면 0.5초마다, 아니어도 3초마다)
 function tick() {
-  if (!link || !me || link.stopped) return;
+  if (!link || link.stopped) return;
   const now = performance.now();
   netText();
   if (!link.active) return;
@@ -240,10 +371,10 @@ function tick() {
   const firstWait = P.isRelay(link.active.url) ? 16000 : 5000;
   const silent = seenAt == null ? now - openedAt > firstWait : now - seenAt > 6000;
   if (silent || (!full && unlistedAt != null && now - unlistedAt > 7000)) return link.rotate();
-  if (seenAt == null || !validTag(me.tag)) return;
+  if (!me || !freshState() || !validTag(me.tag)) return;
   const up = P.topicUp(me.room);
   if (!full && now - helloAt >= (listed ? 10000 : 1500)) {
-    if (link.publish(up, P.hello(me.id, 0, me.name, me.tag))) helloAt = now;
+    if (link.publish(up, P.hello(me.id, me.team, me.name, me.tag))) helloAt = now;
   }
   if (listed && (st >= 2 || me.raw) && ((me.raw !== sentRaw && now - sentAt >= 500) || now - sentAt >= 3000)) {
     if (link.publish(up, P.steps(me.id, me.round, me.raw, me.tag))) { sentRaw = me.raw; sentAt = now; }
@@ -286,7 +417,7 @@ if (q.has('tap')) addEventListener('pointerdown', (e) => { if (!e.target.closest
 // ---- 화면 꺼짐 방지
 let lock = null;
 async function wake() {
-  if (!link || !navigator.wakeLock || lock || document.visibilityState !== 'visible') return;
+  if (!me || !link || !navigator.wakeLock || lock || document.visibilityState !== 'visible') return;
   try {
     const request = link, held = await navigator.wakeLock.request('screen');
     if (link !== request || lock) return await held.release();
@@ -302,8 +433,11 @@ function resume() {
 }
 document.addEventListener('visibilitychange', resume);
 addEventListener('online', resume);
-addEventListener('pagehide', () => { if (me) disconnect(true); });
-addEventListener('pageshow', () => { if (me && !link) start(); });
+addEventListener('pagehide', () => disconnect(!!me));
+addEventListener('pageshow', () => { if (!link) me ? start() : discover(); });
 window.__s = { get me() { return me; }, get link() { return link; }, hit, get item() { return myItem; }, use: () => $('bItem').onclick() };
 
-if (me && me.name) start(); // 새로고침: 같은 선수로 바로 다시 입장 (모든 선언 뒤에 실행)
+if (me) { // 새로고침: 같은 선수로 바로 다시 입장
+  start();
+  if (needPerm) askMotion();
+} else discover();

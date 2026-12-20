@@ -6,6 +6,7 @@
 //       playwright-cli -s="$AGY_PLAYWRIGHT_SESSION" run-code --filename=test/e2e-phones.js
 async (page) => {
   const BASE = globalThis.process?.env?.E2E_BASE || 'https://arthong1.github.io/shakingrun/';
+  const teamRace = false; // scripts/e2e.sh에서 두 모드를 순서대로 실행한다.
   const browser = page.context().browser();
   const log = [], errors = [], ctxs = [];
   const phones = [
@@ -90,7 +91,19 @@ async (page) => {
     await t.waitForFunction(() => window.__game?.room?.link?.online.length > 0, null, { timeout: 15000 }).catch(async e => {
       throw Error('방 생성: ' + (await t.locator('#homeStatus').textContent() || '상태 없음') + ' · ' + e.message);
     });
+    await t.locator('#modePicker').waitFor();
+    if (await t.locator('#lbQr').isVisible() || await t.locator('#lbTeams').isVisible()) throw Error('모드 선택 전 QR이나 팀 수 노출');
+    if (teamRace) {
+      await press(t.locator('#lbTeam'));
+      await t.locator('#lbTeams').selectOption('3');
+    } else await press(t.locator('#lbSolo'));
+    await press(t.locator('#lbConfirm'));
     await t.locator('#lbName').filter({hasText:'설원 3반'}).waitFor();
+    if (teamRace) {
+      await t.keyboard.press('i');
+      if (await t.evaluate(() => window.__game.items.on) || await t.locator('#btnItems').isVisible()) throw Error('팀전 아이템 노출');
+      await t.evaluate(() => window.__game.sim.duration = 30);
+    }
     const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
     const code = await t.evaluate(() => window.__game.room.code);
     const qrDrawn = await t.evaluate(() => { const c = document.getElementById('lbQr'); return !!c && c.width > 0; });
@@ -123,6 +136,12 @@ async (page) => {
         await p.locator('#iRoom').fill(code);
       } else await p.goto(studentUrl);
       await p.getByPlaceholder('별명 또는 번호').pressSequentially(ph.name, { delay: 120 });
+      if (teamRace) {
+        const team = ph === phones[1] ? 0 : 2;
+        await p.locator('#teamGrid button').first().waitFor({timeout:15000});
+        if (await p.locator('#teamGrid button').count() !== 3 || !await p.locator('#bJoin').isDisabled()) throw Error('선택 전 입장 가능 또는 팀 수 불일치');
+        await press(p.locator(`#teamGrid [data-team="${team}"]`));
+      } else if (await p.locator('#teamPick').isVisible()) throw Error('개인전에서 팀 선택 노출');
       await press(p.getByRole('button', { name: '입장하기' }));
       await p.getByText('입장 완료').waitFor({ timeout: 20000 });
       await p.getByText(/설원 3반/).first().waitFor({ timeout: 12000 });
@@ -147,11 +166,21 @@ async (page) => {
     await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, first[i], i === 1 ? 150 : 230, i === 0 ? 12 : 9.8)).then(() => badge(p, false))));
     await wait(2000);
     const counts = await Promise.all(ps.map((p) => p.evaluate(() => window.__s.me.raw)));
-    const teacher = await t.evaluate(() => window.__game.sim.sorted.map((p) => Math.round(p.localSteps)));
+    const teacher = await t.evaluate(team => {
+      const s = window.__game.sim;
+      return (team ? s.players : s.sorted).map(p => Math.round(p.localSteps));
+    },teamRace);
     const ranks = await Promise.all(ps.map((p) => p.locator('#rank').textContent()));
     if (counts.join() !== first.join()) throw Error('흔들기 감지 횟수 불일치 ' + counts.join('/'));
     if (teacher.join() !== first.join()) throw Error('교사 화면 반영 불일치 ' + teacher.join('/'));
-    if (!ranks[0].startsWith('1등')) throw Error('폰 순위 표시 오류 ' + ranks[0]);
+    if (teamRace) {
+      const totals = await Promise.all(ps.map(p => p.locator('#teamTotal').textContent()));
+      if (totals.join() !== '우리 팀 합계 32회,우리 팀 합계 16회,우리 팀 합계 32회' || !ranks[2].includes('1등') || !ranks[1].includes('2등')) throw Error('팀별 집계 오류 '+totals+' '+ranks);
+      if (!await t.evaluate(() => {
+        const {sim, sleds, runners} = window.__game;
+        return sim.squads.map(q => q.localSteps).join() === '32,16' && sim.squads[0].teamIdx === 2 && sleds.body.count === 2 && sleds.rope.count > 0 && !runners.tags.visible;
+      })) throw Error('선물 썰매 대열 또는 팀 합계 불일치');
+    } else if (!ranks[0].startsWith('1등')) throw Error('폰 순위 표시 오류 ' + ranks[0]);
     await cap(`폰 ${counts.join('/')} = 교사 ${teacher.join('/')} · ${ranks[0].split(' ·')[0]}`, 1); await wait(1200);
 
     // 5) 경기 중 폰 새로고침 → 같은 선수로 자동 재입장, 횟수 유지
@@ -159,6 +188,21 @@ async (page) => {
     await ps[1].reload(); await ps[1].__fit();
     await ps[1].waitForFunction(() => window.__s?.me?.raw === 16 && /연결됨/.test(document.getElementById('netT').textContent), null, { timeout: 20000 });
     await cap('갤럭시 다시 연결 · 16번 유지', 1); await wait(1000);
+
+    if (teamRace) {
+      await t.reload(); await t.__fit();
+      await t.waitForFunction(() => window.__game?.sim?.teamMode && window.__game.sim.timeLeft < 10 && window.__game.sim.state === 'race',null,{timeout:30000});
+      await ps[1].waitForFunction(() => document.querySelector('#teamTotal').textContent.includes('16회'));
+      if (await t.evaluate(() => window.__game.sim.fever || window.__game.items.on)) throw Error('복구 후 피버 또는 아이템 활성');
+      await shake(ps[2], 4, 230);
+      await t.locator('#podium.show .squad-row').first().waitFor({timeout:25000});
+      const scores = await t.locator('#podium .squad-row b').allTextContents();
+      if (scores.join() !== '36회,16회' || errors.length) throw Error('팀 최종 결과 '+scores+' '+errors);
+      await cap('팀전 · 3팀 36회 / 1팀 16회 · 교사와 학생 복구 확인',1);
+      await t.keyboard.press('r');
+      await t.waitForFunction(() => window.__game.sim.squads.length === 2 && window.__game.sim.squads.every(q => q.localSteps === 0));
+      return '통과 (팀전)\n' + log.join('\n');
+    }
 
     // 6) 끝까지 흔들기(빠르기 다르게) → 피버 → 결과 발표 순위가 아이폰 > 갤럭시 > 작은폰
     await cap('끝까지 흔들기 (피버 타임 포함)');

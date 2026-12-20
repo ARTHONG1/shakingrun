@@ -39,6 +39,20 @@
   button { background: linear-gradient(#ff5263,#d5183f); color: white; box-shadow: 0 5px #940f37; cursor: pointer; }
   button:active { transform: translateY(3px); box-shadow: 0 2px #940f37; }
   :focus-visible { outline: 3px solid #ffda76; outline-offset: 3px; }
+  #roomStatus { font-size: 13px; color: #c5deff; }
+  #roomStatus:empty { display: none; }
+  #teamPick { text-align: left; }
+  #pickTitle { margin: 0 0 9px; font-size: 15px; font-weight: 800; }
+  #teamGrid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; }
+  #teamGrid button { position: relative; display: grid; justify-items: center; gap: 2px; padding: 10px 0 7px;
+    font-size: 17px; color: #fff; background: #ffffff0c; border: 1px solid #ffffff30; border-radius: 12px;
+    box-shadow: inset 0 4px var(--team); }
+  #teamGrid button::before { position: absolute; top: -6px; right: -4px; font-size: 12px; font-weight: 1000;
+    width: 18px; line-height: 18px; border-radius: 50%; background: #fff; color: #101e47; }
+  #teamGrid small { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .86; }
+  #teamGrid [aria-pressed=true] { background: var(--team); color: #081631; border-color: white; box-shadow: 0 0 0 1px white; }
+  #teamGrid [aria-pressed=true]::before { content: '✓'; }
+  #bJoin:disabled { color: #cbdaf0; background: #3a5073; box-shadow: 0 5px #233756; cursor: default; }
   .tip { font-size: 13px; line-height: 1.6; color: #dce9ff; margin: 2px 0 0; }
   #teacher { align-self: center; color: #fff; background: #14294bde; padding: 12px 16px; font-size: 13px; border-radius: 99px; text-decoration: none; }
   #dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ffc34d; }
@@ -52,6 +66,10 @@
   #big { font-size: clamp(66px,13vh,110px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 6px 30px rgba(255,80,100,.6); }
   #msg { font-size: 22px; font-weight: 800; min-height: 1.4em; }
   #rank { font-size: 18px; font-weight: 800; }
+  #ownLabel { color: #c5deff; font-weight: 700; margin-bottom: -8px; }
+  #teamTotal { font-size: 22px; font-weight: 900; color: #ffe4a3; padding: 10px; border-radius: 14px;
+    background: #07143270; font-variant-numeric: tabular-nums; }
+  #teamTotal:empty { display: none; }
   #bar { height: 10px; background: rgba(255,255,255,.2); border-radius: 10px; overflow: hidden; }
   #bar i { display: block; height: 100%; background: repeating-linear-gradient(-45deg, #e8304a 0 8px, #fff 8px 16px); transform-origin: left; transition: transform .3s; }
   body.fever { background: linear-gradient(180deg, #7d1022, #d4213d 50%, #1f8a4c); }
@@ -105,6 +123,11 @@
       <label for="iName">별명 또는 번호 <small>· 실명은 쓰지 마세요</small>
         <input id="iName" maxlength="8" placeholder="별명 또는 번호" enterkeyhint="go" />
       </label>
+      <div id="roomStatus" role="status"></div>
+      <div id="teamPick" hidden>
+        <p id="pickTitle">우리 팀을 선택해 주세요</p>
+        <div id="teamGrid" role="group" aria-labelledby="pickTitle"></div>
+      </div>
       <div class="warn" id="jWarn" role="alert"></div>
       <button id="bJoin" type="submit">입장하기</button>
       <p class="tip">휴대폰을 두 손으로 꼭 잡고<br />제자리에서 가볍게 흔들어요.</p>
@@ -116,7 +139,9 @@
     <div id="netHelp" class="warn" role="status"></div>
     <div id="player"><div id="me"></div><div id="team"></div></div>
     <div id="msg">입장하는 중…</div>
+    <div id="ownLabel" hidden>내가 흔든 횟수</div>
     <div id="big">0</div>
+    <div id="teamTotal"></div>
     <div id="rank"></div>
     <div id="bar"><i></i></div>
     <div id="fx"></div>

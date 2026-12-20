@@ -28,8 +28,20 @@ export class Lobby {
       setTimeout(() => { copy.textContent = '초대 링크 복사'; }, 1800);
     };
     drawQR($('lbQr'), url, 6);
-    $('lbTeams').value = String(room.teams);
-    $('lbTeams').onchange = (e) => room.setTeams(+e.target.value);
+    const pick = team => {
+      $('lbSolo').setAttribute('aria-pressed', String(!team));
+      $('lbTeam').setAttribute('aria-pressed', String(team));
+      $('lbTeamOptions').hidden = !team;
+    };
+    $('lbSolo').onclick = () => pick(false);
+    $('lbTeam').onclick = () => pick(true);
+    $('lbConfirm').onclick = () => room.setTeams($('lbTeamOptions').hidden ? 1 : +$('lbTeams').value);
+    $('lbEdit').onclick = () => {
+      if (room.order.length) return;
+      room.choosing = true; room.save(); pick(room.teams > 1); this.render();
+    };
+    if (room.teams > 1) $('lbTeams').value = String(room.teams);
+    pick(room.teams > 1);
     $('lbNew').onclick = () => confirm('방을 종료하고 처음으로 돌아갈까요? 명단과 점수가 지워져요.') && room.newRoom();
     $('lbFold').onclick = () => this.el.classList.add('fold');
     $('lbQr').onclick = () => this.el.classList.remove('fold');
@@ -38,7 +50,6 @@ export class Lobby {
       const b = e.target.closest('[data-id]'); if (!b) return;
       const id = +b.dataset.id;
       if (e.target.closest('.x')) { if (confirm(`${b.dataset.name} 학생을 내보낼까요?`)) room.remove(id); }
-      else if (this.sim.state === 'intro') room.cycleTeam(id);
     };
     this.render();
   }
@@ -51,18 +62,28 @@ export class Lobby {
   render() {
     if (!this.room) return;
     const r = this.room, frag = document.createDocumentFragment();
-    for (const p of this.sim.players) {
+    const team = this.sim.teamMode;
+    this.el.classList.toggle('choosing', r.choosing);
+    $('modePicker').hidden = !r.choosing;
+    $('lbMode').textContent = team ? `팀전 · ${r.teams}팀` : '개인전';
+    $('lbEdit').hidden = !!r.order.length;
+    $('btnItems').hidden = team || r.choosing;
+    $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);
+    const players = team ? [...this.sim.players].sort((a,b) => a.teamIdx - b.teamIdx) : this.sim.players;
+    for (const p of players) {
       const d = document.createElement('div');
       d.className = 'chip'; d.dataset.id = p.id; d.dataset.name = p.name;
       d.style.setProperty('--c', p.color.getStyle());
-      const nm = document.createElement('span'); nm.textContent = p.name;
+      const nm = document.createElement('span'); nm.textContent = team ? `${this.teams[p.teamIdx].label} · ${p.name}` : p.name;
       const x = document.createElement('b'); x.className = 'x'; x.textContent = '×';
       d.append(nm, x);
       frag.append(d);
     }
     this.list.replaceChildren(frag);
     $('lbCount').textContent = `${this.sim.players.length}명`;
-    $('lbHint').textContent = this.sim.players.length ? '이름을 누르면 팀이 바뀌어요 · 준비되면 ▶ 출발' : 'QR을 찍거나 학생 참가하기에서 방 번호를 입력해요 · 별명이나 번호를 써 주세요';
+    $('lbHint').textContent = !players.length ? 'QR을 찍거나 방 번호를 입력해요' + (team ? ' · 입장할 때 팀을 선택해요' : ' · 별명이나 번호로 입장해요')
+      : team && this.sim.squads.length < 2 ? '두 팀 이상 입장하면 출발할 수 있어요.'
+      : '준비되면 ▶ 출발 · 학생 입장 후에는 모드가 고정돼요.';
     this.update(1);
   }
   update(dt) {
