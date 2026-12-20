@@ -11,15 +11,16 @@ if [[ -n "$(git status --porcelain -- src index.html s.html vite.config.js packa
 fi
 npm test
 npm run build
-SIZE=$(wc -c < dist/index.html | tr -d ' ')
+# 교사·학생 페이지 둘 다 새 빌드와 같은 내용인지(md5) 확인한다
+SUM=$(cat dist/index.html dist/s.html | md5 -q)
 git push origin HEAD:main
 REV=$(git rev-parse --short HEAD)
-echo "푸시 $REV · 빌드 $SIZE B · 배포 대기"
+echo "푸시 $REV · 배포 대기"
 for i in {1..40}; do
   sleep 6
-  LIVE=$(curl -s "$URL?v=$REV$i" | wc -c | tr -d ' ')
-  [[ "$LIVE" == "$SIZE" ]] && { echo "공개판 반영 완료 ($((i*6))초) $URL"; break; }
-  (( i == 40 )) && { echo "4분 안에 반영되지 않았어요(공개 $LIVE B ≠ 빌드 $SIZE B)"; exit 1; }
+  LIVE=$( { curl -s "$URL?v=$REV$i"; curl -s "${URL}s.html?v=$REV$i"; } | md5 -q)
+  [[ "$LIVE" == "$SUM" ]] && { echo "공개판 반영 완료 ($((i*6))초) $URL"; break; }
+  (( i == 40 )) && { echo "4분 안에 반영되지 않았어요"; exit 1; }
 done
 curl -s -o /dev/null -w "학생 페이지 %{http_code}\n" "${URL}s.html"
 
