@@ -1,4 +1,5 @@
 // 학생 폰: 방 입장 → 경기 방식에 따라 흔든 횟수 또는 수학 답안을 전송한다.
+import { clockText, durationLabel, feverSeconds } from './timing.js';
 import { ShakeCounter } from './motion.js';
 import { Link } from './net/mqtt.js';
 import * as P from './net/proto.js';
@@ -283,8 +284,7 @@ function recv(b) {
     if (!math) gotItems({ round: me.round, on: false, list: [] });
     usedItem = 0; me.round = m.round; me.raw = 0; sentRaw = -1; save();
   }
-  if (m.st === 0) duration = m.tleft;
-  if (m.st === 2) duration = Math.max(duration, m.tleft);
+  duration = m.duration;
   st = m.st; tleft = m.tleft;
   if (listed && !mine) helloAt = -Infinity;
   listed = !!mine; full = !listed && m.list.length >= P.MAX_PLAYERS;
@@ -386,18 +386,27 @@ function draw() {
   }
   if (!motionOn && !needPerm) listenMotion();
   $('bMotion').hidden = !needPerm;
+  drawClock();
+  if (st !== 2 && (myItem || myFlags)) gotItems({ round: me.round, on: false, list: [] });
+  $('big').textContent = me.raw;
+}
+
+function drawClock() {
   const msg = $('msg');
-  const fever = me.teams === 1 && st === 2 && tleft <= 10;
+  // 방송 사이의 시간만 보간한다. 경기 종료와 점수는 교사 방송으로 확정한다.
+  const elapsed = st === 2 && seenAt != null ? Math.min(1, (performance.now() - seenAt) / 1000) : 0;
+  const left = Math.max(0, tleft - elapsed);
+  const fever = me.teams === 1 && st === 2 && left <= feverSeconds(duration);
   $('ownLabel').hidden = !(me.teams > 1);
   document.body.classList.toggle('fever', fever);
   if (!listed) msg.textContent = full ? '입장 대기 중' : '입장하는 중…';
-  else if (st === 0) msg.textContent = '입장 완료! 출발을 기다려요';
+  else if (st === 0) msg.textContent = `입장 완료! · ${durationLabel(duration)} 경기`;
   else if (st === 1) msg.textContent = `준비! ${Math.max(1, Math.ceil(tleft - 1))}`;
-  else if (st === 2) msg.textContent = fever ? `🎄 피버 ×2 · ${tleft.toFixed(0)}초` : `흔들어! ${tleft.toFixed(0)}초`;
-  else msg.textContent = '경기 끝! 선생님 화면을 봐요';
-  if (st !== 2 && (myItem || myFlags)) gotItems({ round: me.round, on: false, list: [] });
-  $('big').textContent = me.raw;
-  $('bar').firstChild.style.transform = `scaleX(${st === 2 ? tleft / Math.max(1, duration) : st === 3 ? 0 : 1})`;
+  else if (st === 2) {
+    const time = duration > 60 ? clockText(left) : `${Math.ceil(left)}초`;
+    msg.textContent = `${fever ? '🎄 피버 ×2 ·' : '흔들어!'} ${time}`;
+  } else msg.textContent = '경기 끝! 선생님 화면을 봐요';
+  $('bar').firstChild.style.transform = `scaleX(${st === 2 ? left / duration : st === 3 ? 0 : 1})`;
 }
 
 // ---- 전송: 입장 알림(명단에 오를 때까지 1.5초마다, 그 뒤 10초마다) + 누적 횟수(바뀌면 0.5초마다, 아니어도 3초마다)
@@ -406,6 +415,7 @@ function tick() {
   const now = performance.now();
   netText();
   if (math) quiz.tick();
+  else if (math === null && me && st === 2 && freshState()) drawClock();
   if (!link.active) return;
   // 예비 서버는 교사가 10초마다 학생 수를 조회한 뒤 합류한다. 첫 신호에는 그만큼 여유를 둔다.
   const firstWait = P.isRelay(link.active.url) ? 16000 : 5000;

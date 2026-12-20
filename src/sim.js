@@ -1,3 +1,4 @@
+import { DEFAULT_TIME, feverSeconds } from './timing.js';
 import * as THREE from 'three';
 import { mulberry32, damp, clamp } from './noise.js';
 import { TRACK_WIDTH } from './world/terrain.js';
@@ -36,7 +37,7 @@ export class RaceSim {
     this.teamMode = false;
     this.math = null;
     this.squads = [];
-    this.duration = 60;
+    this.duration = DEFAULT_TIME;
     this.timeLeft = this.duration;
     this.state = 'intro'; // intro → countdown → race → finish
     this.stateTime = 0;
@@ -120,7 +121,8 @@ export class RaceSim {
     this.state = state;
     this.stateTime = elapsed;
     if (state === 'countdown') this.countdown = 3 - Math.floor(elapsed);
-    if (state === 'race') this.timeLeft = Math.max(0, this.duration - elapsed);
+    if (state === 'race') this.updateClock();
+    if (state === 'finish') this.timeLeft = 0;
     for (const p of this.players) {
       p.steps = p.prevSteps = Math.floor(p.localSteps);
       p.hist = [p.steps];
@@ -163,6 +165,11 @@ export class RaceSim {
 
   sCenter(p) { return START_S + p.dist; }
 
+  updateClock() {
+    this.timeLeft = Math.max(0, this.duration - this.stateTime);
+    this.fever = !this.math && !this.teamMode && this.timeLeft <= feverSeconds(this.duration);
+  }
+
   update(dt) {
     this.stateTime += dt;
     if (this.state === 'countdown') {
@@ -174,8 +181,7 @@ export class RaceSim {
         for (const p of this.players) p.pose = 'run';
       }
     } else if (this.state === 'race') {
-      this.timeLeft = Math.max(0, this.duration - this.stateTime);
-      this.fever = !this.math && !this.teamMode && this.timeLeft <= 10;
+      this.updateClock();
       if (!this.online) this.fakeInput(dt);
       if (this.timeLeft <= 0) {
         this.state = 'finish';

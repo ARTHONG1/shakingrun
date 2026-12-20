@@ -1,4 +1,5 @@
 // 교사 방: 방 코드·입장 명단·점수 집계·상태 방송·새로고침 복구. 경기의 정답은 교사 PC가 갖는다.
+import { DEFAULT_TIME, SHAKE_TIMES } from '../timing.js';
 import { Link } from './mqtt.js';
 import * as P from './proto.js';
 import { grade, startQuiz } from './quiz.js';
@@ -83,7 +84,7 @@ export class Room {
     for (const p of s.players) this.players.set(p.id, { ...p, team: p.team >= 0 && p.team < this.teams ? p.team : 0,
       score: this.teams > 1 ? p.raw : p.score, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
     this.order = s.players.map((p) => p.id);
-    this.sim.duration = s.duration || this.sim.duration;
+    this.sim.timeLeft = this.sim.duration = this.math?.duration ?? (SHAKE_TIMES.includes(s.duration) ? s.duration : DEFAULT_TIME);
     if (this.items && !this.math && this.teams === 1) { this.items.on = this.soloItems; this.items.load(s.items); }
     else this.items?.setOn(false);
     this.applyRoster();
@@ -128,12 +129,13 @@ export class Room {
     }), this.teams);
     this.onRoster?.();
   }
-  setTeams(n, math = null) {
+  setTeams(n, math = null, duration = DEFAULT_TIME) {
+    if (!math && !SHAKE_TIMES.includes(duration)) return false;
     if (math !== null && !P.validMath(math)) return false;
     if (!Number.isInteger(n) || n < 1 || n > 8 || this.order.length || this.sim.state !== 'intro') return false;
     this.teams = n;
     this.math = math;
-    this.sim.timeLeft = this.sim.duration = math?.duration ?? 60;
+    this.sim.timeLeft = this.sim.duration = math?.duration ?? duration;
     this.choosing = false;
     this.items?.setOn(!math && n === 1 && this.soloItems);
     this.applyRoster(); this.save(); this.broadcast();
@@ -241,7 +243,7 @@ export class Room {
       return entry;
     });
     const tleft = sim.state === 'race' ? sim.timeLeft : sim.state === 'countdown' ? 4 - sim.stateTime : sim.state === 'finish' ? 0 : sim.duration;
-    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list, this.math));
+    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list, this.math, sim.duration));
     const now = performance.now();
     if (this.name && now - this.nameT >= 2800) {
       this.nameT = now;

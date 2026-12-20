@@ -4,6 +4,7 @@
 //  교사→학생  <방>/d : STATE [10,round,state,tleft16(0.1초),teams,tag16,n, n×(id32,rank,team,raw16)] · KICK [11,id32,why]
 //                     ITEMS [12,round,on,n, n×(id32,item,flags)] · EVENT [13,round,kind,item,n, n×id32]
 //  tag = 교사 화면마다 다른 임의 값. 같은 방 번호를 다른 교사가 쓰고 있는지 알아본다.
+import { DEFAULT_TIME, SHAKE_TIMES } from '../timing.js';
 import { TOPICS } from '../math.js';
 
 export const PREFIX = 'arthong1/sr1/';
@@ -80,17 +81,20 @@ export function answer(id, round, seq, choice, tag) {
   return tagged(b,tag);
 }
 
-export function state(round, st, tleft, teams, tag, list, math = null) {
+export function state(round, st, tleft, teams, tag, list, math = null, duration = DEFAULT_TIME) {
   const n = Math.min(list.length, MAX_PLAYERS);
   const base = 9 + n * 8;
-  const b = new Uint8Array(base + (math ? 5 + math.topics.length + 10*n : 0)), v = new DataView(b.buffer);
+  // 1분은 기존 형식. 다른 흔들기 경기는 끝에 전체 시간(초)을 1바이트로 넣어 도중 재접속도 지원한다.
+  const extra = math ? 5 + math.topics.length + 10*n : Number(duration !== DEFAULT_TIME);
+  const b = new Uint8Array(base + extra), v = new DataView(b.buffer);
+  if (!math && extra) b[base] = duration;
   b[0] = 10; b[1] = round; b[2] = st; v.setUint16(3, Math.max(0, Math.round(tleft * 10)), true); b[5] = teams; v.setUint16(6, tag, true); b[8] = n;
   for (let i = 0; i < n; i++) {
     const p = list[i], o = 9 + i * 8;
     v.setUint32(o, p.id, true); b[o + 4] = p.rank; b[o + 5] = p.team; v.setUint16(o + 6, Math.min(65535, p.raw), true);
   }
   if (math) {
-    b[5] |= 128; // 수학일 때만 STATE 확장. 기존 흔들기 형식은 보존한다.
+    b[5] |= 128; // 수학 STATE 표시
     const mask = math.tables.reduce((bits,d) => bits | (1 << (d-2)),0);
     b.set([math.grade, math.level, math.duration/60, mask, math.topics.length, ...math.topics],base);
     let o = base + 5 + math.topics.length;
@@ -142,7 +146,8 @@ export function decode(b) {
       const tables = [2,3,4,5,6,7,8,9].filter(d => b[base+3] & (1 << (d-2)));
       math = { grade:b[base], level:b[base+1], duration:b[base+2]*60, tables, topics:[...b.subarray(base+5,q)] };
       if (!validMath(math)) return null;
-    } else if (b.length !== base) return null;
+    } else if (b.length !== base && (b.length !== base + 1 || !SHAKE_TIMES.includes(b[base]))) return null;
+    const duration = math?.duration ?? b[base] ?? DEFAULT_TIME;
     for (let i=0; i<n; i++, q+=10) {
       const o = 9 + i*8;
       if (!b[o+4] || b[o+4] > n || b[o+5] >= teams) return null;
@@ -154,7 +159,7 @@ export function decode(b) {
       }
       list.push(p);
     }
-    return { t, round:b[1], st:b[2], tleft:v.getUint16(3,true)/10, teams, tag:v.getUint16(6,true), list, math };
+    return { t, round:b[1], st:b[2], tleft:v.getUint16(3,true)/10, teams, tag:v.getUint16(6,true), list, math, duration };
   }
   if (t === 11 && b.length === 6) return { t, id: v.getUint32(1, true), why: b[5] };
   return null;

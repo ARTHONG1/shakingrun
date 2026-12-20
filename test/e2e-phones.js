@@ -8,6 +8,8 @@ async (page) => {
   const BASE = globalThis.process?.env?.E2E_BASE || 'https://arthong1.github.io/shakingrun/';
   const teamRace = false;
   const mathRace = false; // scripts/e2e.sh에서 흔들기·수학 각각 개인전과 팀전을 실행한다.
+  const shakeTime = teamRace ? 30 : 60;
+  const shakeLabel = teamRace ? '30초' : '1분';
   const browser = page.context().browser();
   const log = [], errors = [], ctxs = [];
   const phones = [
@@ -101,6 +103,9 @@ async (page) => {
     });
     await t.locator('#modePicker').waitFor();
     if (await t.locator('#lbQr').isVisible() || await t.locator('#lbTeams').isVisible()) throw Error('모드 선택 전 QR이나 팀 수 노출');
+    const times = t.locator('#shakeTimes button');
+    if ((await times.allTextContents()).join() !== '15초,30초,1분,1분 30초,2분,3분' ||
+        await t.locator('#shakeTimes [aria-pressed=true]').textContent() !== '1분') throw Error('시간 선택지나 기본값 오류');
     if (mathRace) {
       await press(t.locator('#lbMath'));
       await press(t.locator('[data-grade="2"]'));
@@ -122,13 +127,21 @@ async (page) => {
         await press(t.locator('#lbTeam'));
         await t.locator('#lbTeams').selectOption('3');
       } else await press(t.locator('#lbSolo'));
+      await press(t.locator('#shakeTimes [data-seconds="90"]'));
       await press(t.locator('#lbConfirm'));
+      await t.locator('#lbMode').filter({hasText:'1분 30초'}).waitFor();
+      await press(t.locator('#lbEdit'));
+      if (await t.locator('#shakeTimes [aria-pressed=true]').textContent() !== '1분 30초') throw Error('설정 편집 시 시간 초기화');
+      await press(t.locator(`#shakeTimes [data-seconds="${shakeTime}"]`));
+      await press(t.locator('#lbConfirm'));
+      await t.locator('#lbMode').filter({hasText:shakeLabel}).waitFor();
+      if (await t.evaluate(()=>window.__game.sim.duration) !== shakeTime) throw Error('교사 시간 설정 오류');
+      await cap(`경기 시간 1분 30초 → ${shakeLabel} 변경 확인`,1);
     }
     await t.locator('#lbName').filter({hasText:'설원 3반'}).waitFor();
     if (teamRace || mathRace) {
       await t.keyboard.press('i');
       if (await t.evaluate(() => window.__game.items.on) || await t.locator('#btnItems').isVisible()) throw Error('팀전 아이템 노출');
-      if (!mathRace) await t.evaluate(() => window.__game.sim.duration = 30);
     }
     const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
     const code = await t.evaluate(() => window.__game.room.code);
@@ -174,7 +187,10 @@ async (page) => {
       } else if (await p.locator('#teamPick').isVisible()) throw Error('개인전에서 팀 선택 노출');
       await press(p.getByRole('button', { name: '입장하기' }));
       await p.getByText(mathRace ? '출발을 기다려요' : '입장 완료').waitFor({ timeout: 20000 });
-      if (!mathRace) await enableShake(p);
+      if (!mathRace) {
+        await enableShake(p);
+        await p.locator('#msg').filter({hasText:shakeLabel+' 경기'}).waitFor({timeout:5000});
+      }
       await p.getByText(/설원 3반/).first().waitFor({ timeout: 12000 });
       const fits = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
       if (!fits) throw Error(ph.name + ' 화면 가로 넘침');
@@ -267,6 +283,7 @@ async (page) => {
     await ps[1].reload(); await ps[1].__fit();
     await ps[1].waitForFunction(() => window.__s?.me?.raw === 16 && /연결됨/.test(document.getElementById('netT').textContent), null, { timeout: 20000 });
     await enableShake(ps[1]);
+    await ps[1].waitForFunction(()=>parseFloat(document.querySelector('#bar i').style.transform.slice(7)) < .93,null,{timeout:5000});
     await cap('갤럭시 다시 연결 · 16번 유지', 1); await wait(1000);
 
     if (teamRace) {
@@ -281,6 +298,7 @@ async (page) => {
       await cap('팀전 · 3팀 36회 / 1팀 16회 · 교사와 학생 복구 확인',1);
       await t.keyboard.press('r');
       await t.waitForFunction(() => window.__game.sim.squads.length === 2 && window.__game.sim.squads.every(q => q.localSteps === 0));
+      if (!await t.evaluate(d=>window.__game.sim.duration===d && window.__game.sim.timeLeft===d,shakeTime)) throw Error('재경기 시간 복구 오류');
       return '통과 (팀전)\n' + log.join('\n');
     }
 

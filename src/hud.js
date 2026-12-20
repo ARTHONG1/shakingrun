@@ -1,5 +1,6 @@
 // 전광판 HUD: DOM으로 그리는 오버레이. 3D 장면 위에 순위·타이머·카운트다운·시상대를 표시한다.
 import './teamhud.css';
+import { clockText, feverSeconds } from './timing.js';
 import { Vector3 } from 'three';
 import { METERS_PER_STEP } from './sim.js';
 
@@ -170,15 +171,14 @@ export class HUD {
 
     if (this.teamMode !== !!s.teamMode || this.mathGrade !== s.math?.grade || this.rosterVersion !== s.rosterVersion) this.rebuild();
 
-    // 수학은 분:초로 고정하고, 남은 시간이 있을 때는 0:00을 보이지 않는다.
+    // 긴 경기와 수학은 분:초, 짧은 흔들기 경기는 마지막 10초에 소수점까지 표시한다.
     const duration = s.math?.duration ?? s.duration;
     const t = s.state === 'race' ? Math.max(0, s.timeLeft) : s.state === 'finish' ? 0 : duration;
-    const seconds = Math.ceil(t);
-    const clock = s.math ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-      : t.toFixed(t < 10 && s.state === 'race' ? 1 : 0).padStart(2, '0');
+    const clock = s.math || duration > 60 ? clockText(t)
+      : t < 10 && s.state === 'race' ? (Math.ceil(t * 10) / 10).toFixed(1) : String(Math.ceil(t)).padStart(2, '0');
     if (el.timer.textContent !== clock) el.timer.textContent = clock;
     const fever = !s.math && !this.teamMode && s.state === 'race' && s.fever;
-    el.timer.classList.toggle('hot', fever || ((this.teamMode || !!s.math) && s.state === 'race' && t <= 10));
+    el.timer.classList.toggle('hot', fever || ((this.teamMode || !!s.math) && s.state === 'race' && t <= feverSeconds(duration)));
     el.timerBar.style.transform = `scaleX(${t / duration})`;
 
     if (s.state !== this._state) {

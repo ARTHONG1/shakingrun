@@ -20,6 +20,8 @@ const ATK_COOLDOWN = 5;
 
 /** 경기 시간에 맞춘 산타 등장 시각: 10초부터 15초마다, 끝나기 15초 전까지(60초 → 10·25·40초) */
 export function dropTimes(duration) {
+  // 초단기전도 선물 착지 후 피버가 시작되기 전에 사용할 시간이 있도록 한다.
+  if (duration === 15) return [3];
   const out = [];
   for (let t = 10; t <= duration - 15; t += 15) out.push(t);
   if (!out.length && duration >= 14) out.push(Math.round(duration / 2));

@@ -1,4 +1,5 @@
 // 교사 대기실 패널: 방 번호·QR·입장 명단·팀 수·연결 상태. DOM과 캔버스로만 그린다.
+import { DEFAULT_TIME, SHAKE_TIMES, durationLabel } from './timing.js';
 import { drawQR } from './net/qr.js';
 import { isRelay } from './net/proto.js';
 import { setupMath, mathLabel } from './mathpicker.js';
@@ -29,6 +30,21 @@ export class Lobby {
       setTimeout(() => { copy.textContent = '초대 링크 복사'; }, 1800);
     };
     drawQR($('lbQr'), url, 6);
+    // 초대 전까지는 초안만 바꾸고, 수학 설정은 별도로 유지한다.
+    let duration = room.math ? DEFAULT_TIME : this.sim.duration;
+    const times = $('shakeTimes');
+    const selectTime = value => {
+      duration = value;
+      for (const b of times.children) b.setAttribute('aria-pressed', String(+b.dataset.seconds === value));
+    };
+    times.replaceChildren(...SHAKE_TIMES.map(value => {
+      const b = document.createElement('button');
+      b.dataset.seconds = value;
+      b.textContent = durationLabel(value);
+      b.onclick = () => selectTime(value);
+      return b;
+    }));
+    selectTime(duration);
     const pick = team => {
       $('lbSolo').setAttribute('aria-pressed', String(!team));
       $('lbTeam').setAttribute('aria-pressed', String(team));
@@ -39,7 +55,7 @@ export class Lobby {
     const invite = (n, config) => {
       if (!room.choosing || room.order.length) return;
       if (config) room.setTeams(n, config);
-      else room.setTeams(n);
+      else room.setTeams(n, null, duration);
       if (!room.choosing) {
         this.el.scrollTop = 0;
         $('lbCode').focus({ preventScroll: true });
@@ -95,7 +111,7 @@ export class Lobby {
     if (!r.choosing) $('mathPicker').hidden = true;
     $('modePicker').hidden = !r.choosing || !$('mathPicker').hidden;
     const play = team ? `팀전 · ${r.teams}팀` : '개인전';
-    $('lbMode').textContent = r.math ? `수학 ${play} · ${mathLabel(r.math)}` : play;
+    $('lbMode').textContent = r.math ? `수학 ${play} · ${mathLabel(r.math)}` : `${play} · ${durationLabel(this.sim.duration)}`;
     $('lbEdit').hidden = !!r.order.length;
     $('btnItems').hidden = team || r.choosing || !!r.math;
     $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);

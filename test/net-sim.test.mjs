@@ -9,6 +9,9 @@ import { Track } from '../src/world/terrain.js';
 import { RaceSim } from '../src/sim.js';
 import { TOPICS, question } from '../src/math.js';
 
+import { SHAKE_TIMES, feverSeconds, durationLabel, clockText } from '../src/timing.js';
+import { dropTimes, LAND } from '../src/items.js';
+
 function classroom(t) {
   const epoch = 1700000000000;
   t.mock.timers.enable({ apis: ['Date','setTimeout','setInterval'], now:epoch });
@@ -60,6 +63,48 @@ function classroom(t) {
   };
   return { advance, teacher, sim, options, el, sockets };
 }
+
+test('흔들기 시간별 안내·피버·선물 착지·전송 형식', () => {
+  assert.deepEqual(SHAKE_TIMES,[15,30,60,90,120,180]);
+  assert.deepEqual(SHAKE_TIMES.map(durationLabel),['15초','30초','1분','1분 30초','2분','3분']);
+  assert.deepEqual(SHAKE_TIMES.map(clockText),['0:15','0:30','1:00','1:30','2:00','3:00']);
+  assert.deepEqual(SHAKE_TIMES.map(feverSeconds),[3,5,10,10,10,10]);
+  assert.deepEqual(SHAKE_TIMES.map(d=>dropTimes(d).length),[1,1,3,5,7,11]);
+  for (const d of SHAKE_TIMES) {
+    assert.ok(dropTimes(d).at(-1)+LAND < d-feverSeconds(d));
+    const data = P.state(1,2,4.2,1,17,[{id:1,team:0,rank:1,raw:9}],null,d);
+    const m = P.decode(data);
+    assert.equal(m.duration,d); assert.equal(m.tleft,4.2); assert.equal(m.list[0].raw,9);
+    assert.equal(data.length,d===60 ? 17 : 18);
+  }
+  const invalid = P.state(1,2,3,1,17,[],null,15);
+  invalid[9] = 14;
+  assert.equal(P.decode(invalid),null);
+});
+
+for (const teams of [1,3]) test(`흔들기 ${teams===1?'개인':'팀'}전 6가지 시간: 입장 고정·복구·피버·재경기`, t => {
+  const { teacher:r, sim:s } = classroom(t);
+  for (const d of [0,-1,10,75,300,'90']) assert.equal(r.setTeams(teams,null,d),false);
+  for (const d of SHAKE_TIMES) {
+    assert.ok(r.setTeams(teams,null,d));
+    assert.equal(s.timeLeft,d);
+    r.recv(P.hello(1,0,'학생1',17)); r.recv(P.hello(2,teams-1,'학생2',17));
+    assert.equal(r.setTeams(teams,null,30),false);
+    s.startCountdown(); r.update(); s.update(4); r.update();
+    const before = d-feverSeconds(d)-1;
+    t.mock.timers.tick(before*1000); s.update(before); r.update();
+    assert.equal(s.fever,false);
+    t.mock.timers.tick(1500); s.update(1.5); r.update(); r.save();
+    assert.equal(s.fever,teams===1);
+    const restored = new Room(new RaceSim(new Track(),()=>0),{session:{...savedRoom(),resume:true}});
+    assert.equal(restored.sim.duration,d); assert.equal(restored.sim.timeLeft,feverSeconds(d)-0.5);
+    assert.equal(restored.sim.fever,teams===1); restored.link.stop();
+    s.update(s.timeLeft); r.update(); assert.equal(s.state,'finish');
+    s.reset(); r.update(); assert.equal(s.duration,d); assert.equal(s.timeLeft,d); assert.equal(s.fever,false);
+    r.remove(1); r.remove(2);
+  }
+  r.link.stop();
+});
 
 test('팀 선택, 재입장, 공동 순위, 막판 누적 합계, 교사 복구와 재경기', t => {
   const {teacher:r, sim:s, advance} = classroom(t);
