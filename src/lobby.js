@@ -69,6 +69,7 @@ export class Lobby {
     this.t += dt;
     const intro = this.sim.state === 'intro';
     this.el.classList.toggle('away', !intro);
+    this.el.toggleAttribute('inert', !intro); // 숨은 자료실·초대 버튼으로 키보드 초점이 가지 않도록 한다.
     this.badge.classList.toggle('show', !intro);
     if (this.t < 1 || !this.room) return;
     this.t = 0;

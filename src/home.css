@@ -1,6 +1,5 @@
 #gate { position:fixed; inset:0; overflow:auto; background:radial-gradient(ellipse at center,#0a17344f,#071230a8),linear-gradient(#10193752,transparent 72%,#05133566); }
 .home { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:26px 12px; text-shadow:0 2px 8px #061535; }
-.eyebrow { font-size:clamp(10px,1.4vw,13px); letter-spacing:.22em; font-weight:900; color:#ffe4a3; }
 .home h1 { font-size:clamp(34px,7.7vw,98px); font-weight:1000; letter-spacing:-.067em; margin:10px 0 0; line-height:1.14; text-shadow:0 4px 0 #6998d1,0 6px 0 #224979,0 9px 20px #031334a6; transform:rotate(-3deg) skew(-6deg); }
 .home strong { color:#fff3df; font-weight:inherit; text-shadow:0 4px 0 #f34e59,0 7px 0 #af153c,0 9px 20px #20062ac7; }
 .tagline { font-size:clamp(14px,1.8vw,19px); font-weight:700; margin:22px 0 26px; letter-spacing:-.03em; }
@@ -29,3 +28,57 @@
 #lbUrl { background:#16294f; color:white; font:inherit; font-size:13px; border:1px solid #fff5; border-radius:8px; padding:6px 12px; cursor:pointer; opacity:1; }
 #lobby.fold #lbQr { cursor:pointer; }
 @media(max-width:480px),(max-height:660px) { .welcome { padding:20px 15px 14px; } .tagline {margin:16px 0} .home {padding:18px 10px} .home h1 {font-size:clamp(32px,7vw,56px)} .safety {margin-top:12px} }
+
+/* 애플파이 표식: 세 화면에 같은 SVG 심볼을 사용한다. */
+.pi { width:1em; height:1em; flex:none; display:block; filter:drop-shadow(0 2px 3px #03173755); }
+.piBrand { display:flex; align-items:center; gap:12px; padding:6px 18px 6px 9px; border:1px solid #ffe5a852; border-radius:18px; background:#0c1f3be6; text-align:left; font-weight:850; }
+.piBrand .pi { font-size:52px; }
+.piBrand small { display:block; margin-top:4px; color:#ffdf93; font-size:10px; letter-spacing:.13em; }
+.piIcon { width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linejoin:round; stroke-linecap:round; }
+#title { display:flex; align-items:center; justify-content:center; gap:8px; opacity:1; letter-spacing:.16em; }
+#title .pi { font-size:25px; margin:-5px 0; }
+#lbPi,#openResources,#piLinks a { display:flex; align-items:center; justify-content:center; gap:7px; font-weight:750; }
+#lbPi { font:inherit; font-weight:750; cursor:pointer; color:white; background:#112445c9; border:1px solid #ffffff45; border-radius:12px; width:100%; margin-bottom:9px; padding:5px; }
+#lbPi .pi { font-size:33px; }
+#lobby.fold #lbPi { display:none; }
+#openResources { margin-top:10px; background:#0f2445; color:#ffdf96; font-size:15px; padding:10px; }
+#piLinks { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin-top:14px; }
+#piLinks a { font-size:13px; color:white; text-decoration:none; border-radius:20px; padding:9px 13px; background:#0c203fe6; border:1px solid #fff4; }
+#piLinks .piIcon { width:17px; height:17px; }
+#piLinks a:first-child .piIcon,#resources a:first-of-type .piIcon { color:#ffa3cb; }
+#piLinks a:nth-child(2) .piIcon,#resources a:nth-of-type(2) .piIcon { color:#a2f2df; }
+#resources { padding:22px; width:min(448px,94vw); max-height:90vh; max-height:90dvh; color:white; background:linear-gradient(150deg,#19355e,#091b37); border:1px solid #ffffff50; border-radius:24px; box-shadow:0 22px 80px #031125aa; overscroll-behavior:contain; }
+#resources::backdrop { background:#030c22b8; backdrop-filter:blur(6px); }
+#resources header,#resources a { display:flex; align-items:center; gap:14px; }
+#resources header { margin-bottom:17px; }
+#resources .pi { font-size:54px; }
+#resources h2 { margin:2px 0 0; font-size:22px; }
+#resources small { display:block; color:#ffdf93; font-weight:700; font-size:13px; }
+#resources form { margin-left:auto; }
+#resources button { width:40px; height:40px; border-radius:50%; border:0; background:#ffffff15; color:white; font-size:24px; cursor:pointer; }
+#resources a,#resources details { margin-top:9px; background:#ffffff0d; border:1px solid #ffffff26; border-radius:14px; }
+#resources a,#resources summary { color:white; font-size:16px; font-weight:750; text-decoration:none; padding:14px; cursor:pointer; }
+#resources a::after { content:'↗'; margin-left:auto; color:#aec6e6; }
+#resources a small { color:#cbdcf6; font-weight:500; margin-top:4px; }
+#resources summary { font-size:14px; }
+#resources summary::marker { color:#ffdf93; }
+#resources :is(ol,p) { margin:0 14px 14px; color:#d9e8ff; font-size:14px; line-height:1.6; word-break:keep-all; }
+#resources ol { padding-left:20px; }
+#resources li + li { margin-top:6px; }
+#piLinks a:hover,#lbPi:hover,#resources :is(a,button):hover { background:#304f76; border-color:#fff9; }
+#resources :focus-visible,#piLinks a:focus-visible,#lbPi:focus-visible { outline:3px solid #ffdf93; outline-offset:2px; }
+@media(max-height:860px) {
+  .home { padding:14px 10px; }
+  .home h1 { font-size:clamp(32px,7vw,72px); }
+  .piBrand .pi { font-size:40px; }
+  .tagline { margin:16px 0; }
+  .welcome { padding:19px 22px 15px; }
+  .how { margin-top:13px; padding-top:12px; }
+  .home #mixPanel,#piLinks,.safety { margin-top:9px; }
+}
+@media(max-height:720px) {
+  .welcome :is(input,button,a),#openResources { padding:9px; }
+  .how svg { width:24px; height:24px; }
+  .home h1 { font-size:clamp(32px,7vw,56px); }
+  #lbPi .pi { font-size:24px; }
+}

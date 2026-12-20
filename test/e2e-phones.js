@@ -67,6 +67,17 @@ async (page) => {
     await t.waitForFunction(() => !!window.__game);
     await t.locator('#createRoom:enabled').waitFor();
     if (await t.evaluate(() => !!window.__game?.room || !!localStorage.getItem('sr_teacher'))) throw Error('홈에서 방이 자동 생성됨');
+    await cap('애플파이 자료실 · 수업 안내와 바로가기');
+    await press(t.locator('#openResources'));
+    const resources = t.locator('#resources[open]');
+    await resources.waitFor();
+    const links = await resources.locator('a').evaluateAll(els => els.map(a => a.href));
+    const shortcuts = await t.locator('#piLinks a').evaluateAll(els => els.map(a => a.href));
+    if (links.length !== 3 || shortcuts.length !== 2 || shortcuts.some((url, i) => url !== links[i])) throw Error('자료실 바로가기 불일치');
+    await press(resources.locator('summary').first());
+    await resources.locator('details[open] ol').waitFor();
+    await t.keyboard.press('Escape');
+    await resources.waitFor({ state: 'hidden' });
     await cap('교사 화면: 새 방 만들기');
     await t.locator('#roomName').fill('설원 3반');
     await press(t.locator('#createRoom'));
@@ -78,7 +89,16 @@ async (page) => {
     const code = await t.evaluate(() => window.__game.room.code);
     const qrDrawn = await t.evaluate(() => { const c = document.getElementById('lbQr'); return !!c && c.width > 0; });
     if (!qrDrawn) throw Error('QR 없음');
-    await cap(`방 ${code} · QR 표시 확인`, 1); await wait(1200);
+    const logo = t.locator('#lbPi');
+    if ((await logo.evaluate(el => el.getBoundingClientRect().bottom)) > (await t.locator('#lbQr').evaluate(el => el.getBoundingClientRect().top))) throw Error('자료실이 QR을 가림');
+    await logo.press('Space');
+    await resources.waitFor();
+    const itemsBefore = await t.evaluate(() => window.__game.items.on);
+    await t.keyboard.press('i');
+    await press(resources.locator('button'));
+    await resources.waitFor({ state: 'hidden' });
+    if (!await t.evaluate(before => window.__game.sim.state === 'intro' && window.__game.items.on === before, itemsBefore)) throw Error('자료실에서 경기 단축키 작동');
+    await cap(`방 ${code} · 애플파이 자료실과 QR 표시 확인`, 1); await wait(1200);
 
     // 2) 가상 폰: QR 주소로 열고 이름 입력 → 입장(센서 이벤트를 받는 일반 모드, ?tap 없음)
     const ps = [];
@@ -109,6 +129,7 @@ async (page) => {
     await cap('출발 버튼 누르기');
     await press(t.locator('#btnStart'));
     await t.waitForFunction(() => window.__game.sim.state === 'race', null, { timeout: 10000 });
+    if (!await t.locator('#title .pi use').evaluate(el => el.getBBox().width > 0) || !await t.locator('#lobby').evaluate(el => el.inert)) throw Error('경기 로고 또는 대기실 숨김 오류');
     await Promise.all(ps.map((p) => p.getByText(/흔들어!/).waitFor({ timeout: 10000 })));
 
     // 4) 흔들기: 폰마다 횟수를 다르게(24/16/8) → 폰 숫자와 교사 화면 걸음이 정확히 같은지

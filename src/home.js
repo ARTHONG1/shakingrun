@@ -4,7 +4,29 @@ import { reserve } from './net/reserve.js';
 import { cleanRoom } from './net/proto.js';
 
 const $ = id => document.getElementById(id);
+function setupResources() {
+  const dialog = $('resources');
+  for (const link of dialog.querySelectorAll('a:nth-of-type(-n+2)')) {
+    const shortcut = link.cloneNode(true);
+    shortcut.querySelector('small').remove();
+    $('piLinks').append(shortcut);
+  }
+  $('openResources').onclick = $('lbPi').onclick = () => {
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  };
+  dialog.addEventListener('click', e => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    for (const section of dialog.querySelectorAll('details')) section.open = false;
+  });
+}
+
 export function home({ demo, params, open, audio }) {
+  setupResources();
   const form = $('createForm'), resume = $('resumeRoom'), status = $('homeStatus');
   if (demo) {
     form.hidden = true;
@@ -54,6 +76,7 @@ export function home({ demo, params, open, audio }) {
   async function start(previous) {
     if (busy) return;
     busy = true;
+    $('openResources').disabled = true;
     audio();
     for (const el of form.elements) el.disabled = true;
     try {
@@ -62,6 +85,7 @@ export function home({ demo, params, open, audio }) {
     } catch (error) {
       status.textContent = error.message;
       for (const el of form.elements) el.disabled = false;
+      $('openResources').disabled = false;
       busy = false;
     }
   }
