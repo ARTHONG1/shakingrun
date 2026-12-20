@@ -74,8 +74,12 @@ async (page) => {
     await press(brand);
     const menu = t.locator('#piMenu[open]');
     await menu.waitFor();
-    const links = await menu.locator('a[target="_blank"]').evaluateAll(els => els.map(a => a.hostname));
-    if (links.join() !== 'www.instagram.com,eduplaypi.notion.site') throw Error('애플파이 링크 불일치');
+    const links = await menu.locator('a[target="_blank"]').evaluateAll(els => els.map(a => a.href));
+    const destinations = [
+      'https://classddok.com/', 'https://www.instagram.com/ace_teachers/',
+      'https://www.instagram.com/eduplay_pi/', 'https://eduplaypi.notion.site/?v=173ea775143b8175a7d0000c49e5b9c3',
+    ];
+    if (links.length !== destinations.length || links.some((url, i) => url !== destinations[i])) throw Error('연구회 링크 주소 또는 순서 불일치');
     await press(menu.locator('summary'));
     await menu.locator('details[open] .preview').waitFor();
     await t.keyboard.press('Escape');

@@ -50,9 +50,11 @@
 .sheet button { width:40px; height:40px; border-radius:50%; border:0; background:transparent; color:#cfdef6; font-size:24px; cursor:pointer; }
 .sheet a,.sheet summary { color:white; font-size:16px; font-weight:650; text-decoration:none; padding:15px 10px; cursor:pointer; border-radius:11px; }
 .sheet a::after { content:'↗'; margin-left:auto; color:#bdcde4; }
-#piMenu { width:min(344px,92vw); }
-#piMenu a:first-of-type .piIcon { color:#ffa3cb; }
-#piMenu a:nth-of-type(2) .piIcon { color:#a2f2df; }
+#piMenu { width:min(364px,92vw); counter-reset:entry; }
+#piMenu :is(a,summary) { gap:clamp(6px,2vw,10px); font-size:clamp(14px,4.3vw,16px); }
+#piMenu :is(a,summary)::before { counter-increment:entry; content:counter(entry); color:#adbfdb; font-size:13px; font-variant-numeric:tabular-nums; }
+#piMenu .piIcon { color:#a2f2df; flex:none; }
+#piMenu a[href^="https://www.instagram.com/"] .piIcon { color:#ffa3cb; }
 #piMenu summary { list-style:none; }
 #piMenu summary::-webkit-details-marker { display:none; }
 #piMenu summary::after { margin:0 4px 0 auto; }
