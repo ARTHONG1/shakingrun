@@ -1,0 +1,142 @@
+// 눈으로 보는 실제 화면 검증(playwright-cli run-code): 교사 PC 1 + 가상 폰 3대(아이폰·갤럭시·작은 폰, 터치)를
+// 화면에 나란히 띄워 QR 주소 입장 → 출발 → 흔들기(devicemotion 가속도) → 새로고침 복구 → 결과 발표까지 확인한다.
+// 사용: npm run e2e            (공개판, 창이 보이는 모드)
+//       npm run e2e -- local   (http://localhost:5180/ 개발 서버)
+// 직접: playwright-cli -s="$AGY_PLAYWRIGHT_SESSION" open --headed about:blank
+//       playwright-cli -s="$AGY_PLAYWRIGHT_SESSION" run-code --filename=test/e2e-phones.js
+async (page) => {
+  const BASE = globalThis.process?.env?.E2E_BASE || 'https://arthong1.github.io/shakingrun/';
+  const browser = page.context().browser();
+  const log = [], errors = [], ctxs = [];
+  const phones = [
+    { name: '아이폰', w: 390, h: 844, ua: 'iPhone; CPU iPhone OS 17_0 like Mac OS X', gap: 230 },
+    { name: '갤럭시', w: 360, h: 780, ua: 'Linux; Android 14; SM-S921N', gap: 300 },
+    { name: '작은폰', w: 320, h: 640, ua: 'Linux; Android 12; SM-A135N', gap: 420 },
+  ];
+  const TS = 0.75, PS = 0.58, TOP = 28, BAR = 88; // 화면 배율(교사·폰), 창 위쪽 여백·도구 막대 높이
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 축소 표시 중에는 좌표 클릭이 어긋나므로, 누를 버튼을 잠깐 강조한 뒤 요소에 직접 클릭 이벤트를 보낸다
+  async function press(loc) {
+    await loc.evaluate((el) => { el.style.outline = '4px solid #ff3d7f'; el.style.outlineOffset = '3px'; });
+    await wait(600);
+    await loc.evaluate((el) => { el.style.outline = ''; el.click(); });
+  }
+
+  // 창을 화면의 정해진 자리에 두고 내용은 실제 크기 그대로 축소해 보여준다
+  async function place(p, w, h, scale, mobile, left) {
+    const s = await p.context().newCDPSession(p);
+    await s.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile, scale });
+    const { windowId } = await s.send('Browser.getWindowForTarget');
+    await s.send('Browser.setWindowBounds', { windowId, bounds: { left, top: TOP, width: Math.max(500, Math.round(w * scale)), height: Math.round(h * scale) + BAR } });
+    p.__fit = () => s.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile, scale });
+  }
+  // 교사 화면 위쪽에 지금 하는 검사를 자막으로 띄운다
+  let t;
+  async function cap(text, ok) {
+    log.push((ok ? '✔ ' : '▶ ') + text);
+    await t?.evaluate(([x, ok]) => {
+      let d = document.getElementById('e2eCap');
+      if (!d) { d = document.createElement('div'); d.id = 'e2eCap'; d.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;padding:10px 22px;border-radius:14px;font:800 20px system-ui;color:#fff;background:rgba(20,10,40,.82);box-shadow:0 6px 24px #0006;pointer-events:none;white-space:nowrap'; document.body.append(d); }
+      d.textContent = (ok ? '✔ ' : '🤖 검사 중 · ') + x; d.style.background = ok ? 'rgba(20,120,60,.88)' : 'rgba(20,10,40,.82)';
+    }, [text, !!ok]).catch(() => {});
+  }
+  // 폰 화면에 '흔드는 중' 표시와 실제로 흔들리는 효과
+  const badge = (p, on) => p.evaluate((on) => {
+    let d = document.getElementById('e2eShake');
+    if (!d) { d = document.createElement('div'); d.id = 'e2eShake'; d.textContent = '📳 흔드는 중'; d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99;padding:8px 16px;border-radius:99px;font:800 16px system-ui;color:#fff;background:#e0457b;pointer-events:none'; document.body.append(d);
+      const st = document.createElement('style'); st.textContent = '@keyframes e2eWob{0%,100%{transform:translateX(0) rotate(0)}25%{transform:translateX(-6px) rotate(-1.5deg)}75%{transform:translateX(6px) rotate(1.5deg)}} body.e2eOn>*:not(#e2eShake){animation:e2eWob .23s infinite}'; document.head.append(st); }
+    d.hidden = !on; document.body.classList.toggle('e2eOn', on);
+  }, on).catch(() => {});
+  // 실제 폰처럼 가속도 크기를 크게(≈21)·작게(≈9.8) 번갈아 보낸다. n번 또는 경기가 끝날 때까지
+  const shake = (p, n, gap) => p.evaluate(async ([n, gap]) => {
+    const fire = (z) => dispatchEvent(Object.assign(new Event('devicemotion'), { accelerationIncludingGravity: { x: 0, y: 0, z } }));
+    const end = () => /경기 끝/.test(document.getElementById('msg').textContent);
+    for (let k = 0; k < n && !end(); k++) { fire(21); await new Promise((r) => setTimeout(r, 90)); fire(9.8); await new Promise((r) => setTimeout(r, gap - 90)); }
+  }, [n, gap]);
+
+  try {
+    // 1) 교사 PC: 저장된 방을 지우고 새 방
+    const tc = await browser.newContext({ viewport: { width: 1024, height: 768 } }); ctxs.push(tc);
+    t = await tc.newPage(); t.on('pageerror', (e) => errors.push('교사: ' + e.message));
+    await place(t, 1024, 768, TS, false, 0);
+    await t.goto(BASE + '?v=' + Date.now());
+    await t.evaluate(() => localStorage.clear());
+    await t.goto(BASE + '?v=' + Date.now());
+    await cap('교사 화면: 새 방 만들기');
+    await t.waitForFunction(() => window.__game?.room?.link?.online.length > 0, null, { timeout: 15000 });
+    await press(t.locator('#gate')); // 소리 켜기 안내 화면 닫기
+    const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
+    const code = await t.evaluate(() => window.__game.room.code);
+    const qrDrawn = await t.evaluate(() => { const c = document.getElementById('lbQr'); return !!c && c.width > 0; });
+    if (!qrDrawn) throw Error('QR 없음');
+    await cap(`방 ${code} · QR 표시 확인`, 1); await wait(1200);
+
+    // 2) 가상 폰: QR 주소로 열고 이름 입력 → 입장(센서 이벤트를 받는 일반 모드, ?tap 없음)
+    const ps = [];
+    let left = Math.round(1024 * TS) + 8;
+    for (const ph of phones) {
+      const c = await browser.newContext({ viewport: { width: ph.w, height: ph.h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+        userAgent: `Mozilla/5.0 (${ph.ua}) AppleWebKit/605.1.15 Mobile Safari/604.1` }); ctxs.push(c);
+      const p = await c.newPage(); p.on('pageerror', (e) => errors.push(ph.name + ': ' + e.message));
+      await place(p, ph.w, ph.h, PS, true, left); left += Math.round(ph.w * PS) + 6;
+      await cap(`${ph.name}(${ph.w}×${ph.h}) QR 주소로 입장`);
+      await p.goto(studentUrl);
+      await p.getByPlaceholder('이름 또는 번호').pressSequentially(ph.name, { delay: 120 });
+      await press(p.getByRole('button', { name: '입장하기' }));
+      await p.getByText('입장 완료').waitFor({ timeout: 20000 });
+      const fits = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      if (!fits) throw Error(ph.name + ' 화면 가로 넘침');
+      ps.push(p);
+    }
+    for (const p of [t, ...ps]) await p.bringToFront(); // 폰 창을 앞으로
+    await t.waitForFunction((n) => window.__game.sim.players.length === n, phones.length, { timeout: 15000 });
+    await cap('교사 명단 ' + (await t.evaluate(() => window.__game.sim.players.map((p) => p.name).join(', '))), 1); await wait(1500);
+
+    // 3) 출발 → 카운트다운
+    await cap('출발 버튼 누르기');
+    await press(t.locator('#btnStart'));
+    await t.waitForFunction(() => window.__game.sim.state === 'race', null, { timeout: 10000 });
+    await Promise.all(ps.map((p) => p.getByText(/흔들어!/).waitFor({ timeout: 10000 })));
+
+    // 4) 흔들기: 폰마다 횟수를 다르게(24/16/8) → 폰 숫자와 교사 화면 걸음이 정확히 같은지
+    const first = [24, 16, 8];
+    await cap('흔들기 ' + first.join(' / ') + '번');
+    await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, first[i], 230)).then(() => badge(p, false))));
+    await wait(2000);
+    const counts = await Promise.all(ps.map((p) => p.evaluate(() => window.__s.me.raw)));
+    const teacher = await t.evaluate(() => window.__game.sim.sorted.map((p) => Math.round(p.localSteps)));
+    const ranks = await Promise.all(ps.map((p) => p.locator('#rank').textContent()));
+    if (counts.join() !== first.join()) throw Error('흔들기 감지 횟수 불일치 ' + counts.join('/'));
+    if (teacher.join() !== first.join()) throw Error('교사 화면 반영 불일치 ' + teacher.join('/'));
+    if (!ranks[0].startsWith('1등')) throw Error('폰 순위 표시 오류 ' + ranks[0]);
+    await cap(`폰 ${counts.join('/')} = 교사 ${teacher.join('/')} · ${ranks[0].split(' ·')[0]}`, 1); await wait(1200);
+
+    // 5) 경기 중 폰 새로고침 → 같은 선수로 자동 재입장, 횟수 유지
+    await cap('갤럭시 새로고침 → 자동 재입장');
+    await ps[1].reload(); await ps[1].__fit();
+    await ps[1].waitForFunction(() => window.__s?.me?.raw === 16 && /연결됨/.test(document.getElementById('netT').textContent), null, { timeout: 20000 });
+    await cap('갤럭시 다시 연결 · 16번 유지', 1); await wait(1000);
+
+    // 6) 끝까지 흔들기(빠르기 다르게) → 피버 → 결과 발표 순위가 아이폰 > 갤럭시 > 작은폰
+    await cap('끝까지 흔들기 (피버 타임 포함)');
+    const tick = setInterval(() => t.evaluate(() => { const d = document.getElementById('e2eCap'), s = window.__game.sim; if (d && s.state === 'race') d.textContent = `🤖 검사 중 · 끝까지 흔들기 ${Math.ceil(s.timeLeft)}초${s.fever ? ' 🔥피버' : ''}`; }).catch(() => {}), 500);
+    await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, 999, phones[i].gap)).then(() => badge(p, false))));
+    clearInterval(tick);
+    await t.waitForFunction(() => window.__game.sim.state === 'finish' && document.getElementById('podium').classList.contains('show'), null, { timeout: 15000 });
+    await wait(1800); // 늦게 도착한 흔들기까지 반영 후 확정
+    const final = await t.evaluate(() => window.__game.sim.finalRanking.map((p) => [p.name, Math.floor(p.localSteps)]));
+    const ends = await Promise.all(ps.map((p) => p.locator('#msg').textContent()));
+    if (final.map((x) => x[0]).join() !== phones.map((x) => x.name).join()) throw Error('최종 순위 이상 ' + JSON.stringify(final));
+    if (!ends.every((x) => /경기 끝/.test(x))) throw Error('폰 종료 표시 이상');
+    await cap('결과 발표 ' + final.map((x) => `${x[0]} ${x[1]}`).join(' > '), 1);
+    if (errors.length) throw Error('페이지 오류');
+    await wait(5000); // 결과 화면을 잠시 보여준다
+    return '통과\n' + log.join('\n');
+  } catch (e) {
+    await cap('실패: ' + e.message).catch(() => {});
+    await wait(4000);
+    return '실패: ' + e.message + '\n' + log.join('\n') + (errors.length ? '\n오류: ' + errors.join(' | ') : '');
+  } finally {
+    for (const c of ctxs) await c.close().catch(() => {});
+  }
+}

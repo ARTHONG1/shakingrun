@@ -1,0 +1,25 @@
+#!/bin/zsh
+# 눈으로 보는 E2E: 브라우저 창(교사 PC + 가상 폰 3대)을 띄워 test/e2e-phones.js를 실행한다.
+# 사용: ./scripts/e2e.sh          (공개판)
+#       ./scripts/e2e.sh local    (개발 서버 http://localhost:5180/)
+#       ./scripts/e2e.sh <주소>
+set -e
+cd "${0:A:h}/.."
+S="${AGY_PLAYWRIGHT_SESSION:-shakingrun}"
+case "$1" in
+  "") BASE=https://arthong1.github.io/shakingrun/ ;;
+  local) BASE=http://localhost:5180/ ;;
+  *) BASE="$1" ;;
+esac
+PW=$(command -v playwright-cli || ls ~/Library/VibeCoding/AgentTools/playwright/*/node_modules/.bin/playwright-cli | tail -1)
+TMP=$(mktemp -t e2e).js
+sed "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" test/e2e-phones.js > "$TMP"
+# 창이 보이는 브라우저가 없으면 새로 연다(이미 열려 있으면 그대로 사용)
+if ! "$PW" list 2>/dev/null | grep -A3 -- "$S" | grep -q "headed: true"; then
+  "$PW" -s="$S" close >/dev/null 2>&1 || true
+  "$PW" -s="$S" open --headed about:blank >/dev/null
+fi
+OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
+rm -f "$TMP"
+print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'
+[[ "$OUT" == \"통과* ]]

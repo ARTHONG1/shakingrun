@@ -7,7 +7,9 @@
     "build": "vite build && PAGE=s vite build",
     "relay": "node relay/server.mjs",
     "test": "node test/qr.test.mjs && node test/net.test.mjs",
-    "preview": "vite preview --port 5181"
+    "preview": "vite preview --port 5181",
+    "e2e": "./scripts/e2e.sh",
+    "deploy": "./scripts/deploy.sh"
   },
   "keywords": [],
   "author": "",

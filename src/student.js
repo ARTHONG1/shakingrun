@@ -41,7 +41,8 @@ function start() {
     maxAge: (u) => (P.isRelay(u) ? 50 * 60e3 : 0), rotateOk: () => st !== 2, // 예비 서버는 경기 중이 아닐 때 미리 갈아탄다
   });
   wake();
-  if (!motionOn && !needPerm) listenMotion();
+  // 새로고침 재입장은 누르기 없이 시작되므로 권한도 한 번 조용히 요청한다(안드로이드 크롬은 바로 허용, iOS는 화면을 누를 때 다시 요청)
+  if (!motionOn) needPerm ? askMotion() : listenMotion();
 }
 
 function netText() {
@@ -118,7 +119,7 @@ function listenMotion() {
   let got = false;
   addEventListener('devicemotion', (e) => {
     const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
-    got = true;
+    if (!got) { got = true; $('pWarn').textContent = ''; }
     const g = Math.hypot(a.x, a.y, a.z), now = performance.now();
     if (armed && g > 15.5 && now - lastHit > 160) { armed = false; lastHit = now; hit(); }
     else if (!armed && g < 11.5) armed = true;
