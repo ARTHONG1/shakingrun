@@ -67,9 +67,11 @@ async (page) => {
     await t.waitForFunction(() => !!window.__game);
     await t.locator('#createRoom:enabled').waitFor();
     if (await t.evaluate(() => !!window.__game?.room || !!localStorage.getItem('sr_teacher'))) throw Error('홈에서 방이 자동 생성됨');
-    await cap('상단 로고 · 애플파이 팝업');
+    await cap('ACE연구회 × 애플파이 · 협업 로고');
     if (await t.locator('#gate a[target="_blank"], #gate #openResources').count()) throw Error('홈에 별도 홍보 버튼이 남음');
-    await press(t.locator('#piBrand'));
+    const brand = t.getByRole('button', { name: 'ACE연구회 × 애플파이', exact: true });
+    if (await brand.locator('svg:visible').count() !== 2) throw Error('협업 로고 누락');
+    await press(brand);
     const menu = t.locator('#piMenu[open]');
     await menu.waitFor();
     const links = await menu.locator('a[target="_blank"]').evaluateAll(els => els.map(a => a.hostname));

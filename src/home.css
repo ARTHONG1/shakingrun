@@ -32,8 +32,11 @@
 /* 시작 화면에는 로고 버튼 하나만 둔다. */
 .pi { width:1em; height:1em; flex:none; display:block; }
 #piBrand,#lbGuide { display:flex; align-items:center; justify-content:center; gap:10px; color:inherit; font:inherit; font-weight:700; cursor:pointer; background:#0c1f3bc9; border:1px solid #ffffff38; }
-#piBrand { border-radius:30px; padding:6px 17px 6px 12px; font-size:15px; letter-spacing:-.02em; margin-bottom:8px; }
-#piBrand .pi { font-size:36px; }
+#piBrand { border-radius:30px; padding:8px 16px 8px 12px; font-size:clamp(13px,3.8vw,16px); letter-spacing:-.02em; margin-bottom:8px; white-space:nowrap; gap:clamp(7px,2.5vw,13px); }
+#piBrand span { display:flex; align-items:center; gap:.5em; }
+#piBrand .ace { width:3.25em; height:1.625em; }
+#piBrand .pi { font-size:2em; }
+#piBrand b { color:#b5c9e5; font-size:1.2em; font-weight:500; }
 #piBrand::after,#piMenu summary::after { content:''; width:6px; height:6px; border:solid #bdcde4; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
 .piIcon { width:21px; height:21px; stroke:currentColor; fill:none; stroke-width:1.9; stroke-linejoin:round; stroke-linecap:round; }
 #lbGuide { width:100%; margin-bottom:9px; border-radius:12px; padding:8px; font-size:14px; }
