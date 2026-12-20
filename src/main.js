@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { installAtmosphereFog, LIGHT_DIR, PALETTE } from './world/atmosphere.js';
+import { installAtmosphereFog, LIGHT_DIR, MOON_DIR, PALETTE } from './world/atmosphere.js';
 import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terrain.js';
 import { buildSky } from './world/sky.js';
 import { buildProps } from './world/props.js';
 import { Runners } from './runners.js';
 import { RaceSim, TEAMS, demoRoster } from './sim.js';
 import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
-import { Dust, buildWindSand } from './particles.js';
+import { Dust, buildSnowfall } from './particles.js';
 import { Post } from './post.js';
 import { HUD } from './hud.js';
 import * as audio from './audio.js';
@@ -31,21 +31,21 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(PALETTE.fogFar.clone(), 0.0021);
+scene.fog = new THREE.FogExp2(PALETTE.fogFar.clone(), 0.0016);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.3, 6000);
 
-// --- 빛: 낮게 깔린 노을 태양 + 보라/주황 반구광
-const sun = new THREE.DirectionalLight(new THREE.Color('#ffc08a'), 3.0);
+// --- 빛: 지평선의 분홍빛 저녁 해 + 푸른 설원 반구광 + 달빛
+const sun = new THREE.DirectionalLight(new THREE.Color('#ffd0b0'), 1.9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 600 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(new THREE.Color('#ffb98a'), new THREE.Color('#9a5634'), 1.1));
-// 해 반대편의 약한 라벤더 보조광: 역광 속 선수의 그림자 면을 살린다
-const fill = new THREE.DirectionalLight(new THREE.Color('#b9a2e0'), 0.3);
-fill.position.set(LIGHT_DIR.x * -100, 60, LIGHT_DIR.z * -100);
+scene.add(new THREE.HemisphereLight(new THREE.Color('#6a8ee6'), new THREE.Color('#a9bde8'), 0.75));
+// 해 반대편의 푸른 달빛: 역광 속 선수의 그림자 면을 살린다
+const fill = new THREE.DirectionalLight(new THREE.Color('#9fb6ff'), 0.6);
+fill.position.copy(MOON_DIR).multiplyScalar(100);
 scene.add(fill);
 
 // --- 세계
@@ -58,8 +58,8 @@ const sky = buildSky();
 scene.add(sky.mesh);
 const props = buildProps(track, heightFn);
 scene.add(props.group);
-const fires = [];
-props.group.traverse((o) => { if (o.userData.flicker) fires.push(o); });
+const fires = [], spins = [];
+props.group.traverse((o) => { if (o.userData.flicker) fires.push(o); if (o.userData.spin) spins.push(o); });
 console.log(`[world] built in ${(performance.now() - t0).toFixed(0)}ms, track ${track.length.toFixed(0)}m`);
 
 // --- 선수: 최대 인원만큼 미리 잡아 두고 들어온 만큼만 그린다
@@ -71,7 +71,7 @@ scene.add(runners.group);
 const director = new CameraDirector(camera, sim, heightFn);
 const dust = new Dust(4000);
 scene.add(dust.points);
-const wind = buildWindSand(2500);
+const wind = buildSnowfall(3500);
 scene.add(wind.points);
 
 const post = new Post(renderer, scene, camera);
@@ -196,7 +196,7 @@ function frame(now = performance.now()) {
     lastState = musicState;
   }
 
-  // 발밑 모래 먼지
+  // 발밑에서 튀는 눈가루
   for (const p of sim.players) {
     if (p.speed > 1.5 && Math.random() < dt * p.speed * 1.4) {
       const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
@@ -212,14 +212,16 @@ function frame(now = performance.now()) {
   // 그림자 텍셀 단위로 맞춰 흔들림 방지
   sun.target.updateMatrixWorld();
 
-  if (props.flags.userData.time) props.flags.userData.time.value = time;
+  props.time.value = time;
   sky.uniforms.uTime.value = time;
   wind.uniforms.uTime.value = time;
   wind.uniforms.uCam.value.copy(camera.position);
+  // 별 장식: 반짝이며 천천히 돈다
   for (let i = 0; i < fires.length; i++) {
-    const f = 1 + Math.sin(time * 17 + i * 3) * 0.08 + Math.sin(time * 29 + i) * 0.06;
-    fires[i].scale.set(f, f * 1.15, f);
+    const f = 1 + Math.sin(time * 5 + i * 3) * 0.07 + Math.sin(time * 11 + i) * 0.04;
+    fires[i].scale.setScalar(f * (fires[i].userData.base ?? 1));
   }
+  for (let i = 0; i < spins.length; i++) spins[i].rotation.y = time * 0.6;
   sky.mesh.position.copy(camera.position);
 
   post.render(time, sim.fever && sim.state === 'race' ? 1 : 0);

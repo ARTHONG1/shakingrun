@@ -39,7 +39,7 @@ const GodRayShader = {
     }`,
 };
 
-// 톤매핑 이후(디스플레이 공간) 색보정: 따뜻한 필름 톤, 비네트, 색수차, 그레인.
+// 톤매핑 이후(디스플레이 공간) 색보정: 차가운 겨울 톤, 비네트, 색수차, 그레인.
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -59,10 +59,10 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, vUv + c * ca).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv - c * ca).b;
-      // 리프트·감마·게인: 그림자는 보랏빛, 하이라이트는 금빛
+      // 리프트·감마·게인: 그림자는 겨울 남색, 하이라이트는 촛불빛
       float l = dot(col, vec3(0.299,0.587,0.114));
-      col += vec3(0.02, 0.0, 0.03) * (1.0 - l) * (1.0 - l);
-      col *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), smoothstep(0.3, 1.0, l));
+      col += vec3(0.0, 0.01, 0.04) * (1.0 - l) * (1.0 - l);
+      col *= mix(vec3(1.0), vec3(1.03, 1.0, 0.95), smoothstep(0.4, 1.0, l));
       col = mix(vec3(l), col, 1.03);
       col = (col - 0.5) * 1.09 + 0.5;
       // 비네트

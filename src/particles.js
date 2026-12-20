@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 
-/** 러너 발밑 흙먼지: 고정 크기 링버퍼 파티클 */
+/** 러너 발밑에서 튀는 눈가루: 고정 크기 링버퍼 파티클 */
 export class Dust {
   constructor(max = 3000) {
     this.max = max;
@@ -35,7 +35,7 @@ export class Dust {
           float d = dot(c, c);
           if (d > 0.25 || vA <= 0.0) discard;
           float a = (1.0 - d * 4.0);
-          gl_FragColor = vec4(vec3(0.95, 0.62, 0.40), a * a * vA * 0.42);
+          gl_FragColor = vec4(vec3(0.92, 0.95, 1.0), a * a * vA * 0.6);
           #include <colorspace_fragment>
         }`,
     });
@@ -81,8 +81,8 @@ export class Dust {
   }
 }
 
-/** 카메라 주변에서 바람에 날리는 모래 알갱이와 반짝임 */
-export function buildWindSand(count = 2500) {
+/** 카메라 주변에 내리는 함박눈: 반복 상자 안에서 흔들리며 떨어지고, 가까운 눈송이는 크고 흐리다 */
+export function buildSnowfall(count = 3500) {
   const rnd = mulberry32(5);
   const pos = new Float32Array(count * 3), seed = new Float32Array(count);
   for (let i = 0; i < count; i++) {
@@ -97,36 +97,43 @@ export function buildWindSand(count = 2500) {
     uniforms,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
       attribute float aSeed;
       uniform float uTime, uScale;
       uniform vec3 uCam;
-      varying float vA;
+      varying float vA, vS;
       void main(){
-        const float B = 60.0;
-        vec3 wind = vec3(7.0, 0.4, 2.5);
-        vec3 p = position * B + wind * uTime * (0.6 + aSeed);
-        p.y += sin(uTime * 2.0 + aSeed * 30.0) * 0.6;
+        const float B = 56.0, H = 28.0;
+        float fall = 1.3 + aSeed * 1.4;               // 큰 송이일수록 빨리 떨어진다
+        vec3 p = position * vec3(B, H, B);
+        p.xz += vec2(2.2, 0.9) * uTime * (0.5 + aSeed * 0.5);
+        p.y -= fall * uTime;
+        // 나풀거림
+        float ph = aSeed * 40.0;
+        p.x += sin(uTime * (0.8 + aSeed) + ph) * 0.9;
+        p.z += cos(uTime * (0.7 + aSeed * 0.8) + ph * 1.3) * 0.9;
         // 카메라를 중심으로 반복되는 상자
-        p = mod(p - uCam + B * 0.5, B) - B * 0.5 + uCam;
-        p.y = uCam.y - 6.0 + mod(position.y * 14.0 + sin(aSeed * 50.0) * 2.0, 14.0);
+        p.xz = mod(p.xz - uCam.xz + B * 0.5, B) - B * 0.5 + uCam.xz;
+        p.y = mod(p.y - uCam.y + H * 0.4, H) - H * 0.4 + uCam.y;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float d = -mv.z;
-        vA = smoothstep(1.0, 6.0, d) * (1.0 - smoothstep(18.0, 30.0, d));
-        vA *= 0.5 + 0.5 * sin(uTime * 7.0 + aSeed * 90.0); // 반짝임
-        gl_PointSize = (0.05 + aSeed * 0.07) * uScale / d;
+        vA = smoothstep(0.6, 3.0, d) * (1.0 - smoothstep(18.0, 27.0, d));
+        vS = aSeed;
+        gl_PointSize = (0.07 + aSeed * 0.1) * uScale / max(d, 0.5);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      varying float vA;
+      varying float vA, vS;
       void main(){
         vec2 c = gl_PointCoord - 0.5;
-        float a = smoothstep(0.25, 0.0, dot(c,c));
-        gl_FragColor = vec4(vec3(1.6, 1.1, 0.7) * a * vA * 0.7, 1.0);
+        float r = dot(c, c);
+        if (r > 0.25 || vA <= 0.0) discard;
+        float a = smoothstep(0.25, 0.02, r);
+        gl_FragColor = vec4(vec3(1.0, 1.0, 1.08), a * vA * (0.55 + 0.35 * vS));
       }`,
   });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
+  points.renderOrder = 3;
   return { points, uniforms };
 }

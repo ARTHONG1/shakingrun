@@ -81,7 +81,7 @@ function draw() {
   document.body.classList.toggle('fever', st === 2 && tleft <= 10);
   if (st === 0) msg.textContent = listed ? '입장 완료! 선생님이 출발하기를 기다려요' : '입장하는 중…';
   else if (st === 1) msg.textContent = `준비! ${Math.max(1, Math.ceil(tleft - 1))}`;
-  else if (st === 2) msg.textContent = tleft <= 10 ? `🔥 피버 ×2 · ${tleft.toFixed(0)}초` : `흔들어! ${tleft.toFixed(0)}초`;
+  else if (st === 2) msg.textContent = tleft <= 10 ? `🎄 피버 ×2 · ${tleft.toFixed(0)}초` : `흔들어! ${tleft.toFixed(0)}초`;
   else msg.textContent = '경기 끝! 선생님 화면을 봐요';
   $('big').textContent = me.raw;
   $('bar').firstChild.style.transform = `scaleX(${st === 2 ? tleft / 60 : st === 3 ? 0 : 1})`;

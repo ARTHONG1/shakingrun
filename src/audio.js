@@ -1,4 +1,4 @@
-// 파일 없이 WebAudio로 합성하는 사막 레이스 사운드.
+// 파일 없이 WebAudio로 합성하는 크리스마스 레이스 사운드.
 // 바람 소리, 낮게 깔리는 드론, 템포가 바뀌는 리듬, 카운트다운과 효과음.
 
 let ac, master, music, windGain, windFilter, started = false, muted = false;

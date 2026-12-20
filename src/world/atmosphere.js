@@ -1,25 +1,28 @@
 import * as THREE from 'three';
 
-// 노을 방향. 하늘, 태양광, 안개가 모두 이 값을 공유한다.
-export const SUN_DIR = new THREE.Vector3(-0.62, 0.085, -0.78).normalize();
+// 크리스마스 저녁: 지평선에 걸린 해. 하늘, 태양광, 안개가 모두 이 값을 공유한다.
+export const SUN_DIR = new THREE.Vector3(-0.62, 0.05, -0.78).normalize();
 
-// 실제 조명 방향: 화면의 해는 낮게 두되, 지면이 어둡지 않게 빛은 약 18° 위에서 비춘다.
+// 실제 조명 방향: 화면의 해는 낮게 두되, 설원이 어둡지 않게 빛은 약 18° 위에서 비춘다.
 export const LIGHT_DIR = new THREE.Vector3(-0.62, 0.32, -0.78).normalize();
 
+// 해 반대편 하늘에 뜬 달. 측면 카메라가 이쪽을 보므로 달·오로라가 배경이 된다.
+export const MOON_DIR = new THREE.Vector3(0.5, 0.36, 0.78).normalize();
+
 export const PALETTE = {
-  zenith: new THREE.Color('#2e3364'),
-  upper: new THREE.Color('#86608c'),
-  horizon: new THREE.Color('#ff9a52'),
-  glow: new THREE.Color('#ffcf7a'),
-  sun: new THREE.Color('#fff1c4'),
-  fogFar: new THREE.Color('#e3a27c'),
-  fogSun: new THREE.Color('#ffb067'),
-  fogAway: new THREE.Color('#b0849a'),
+  zenith: new THREE.Color('#050a26'),
+  upper: new THREE.Color('#1c2a66'),
+  horizon: new THREE.Color('#e08a9a'),
+  glow: new THREE.Color('#ffb27a'),
+  sun: new THREE.Color('#fff0d8'),
+  fogFar: new THREE.Color('#4a5a92'),
+  fogSun: new THREE.Color('#f0a09a'),
+  fogAway: new THREE.Color('#26336a'),
 };
 
 /**
  * three.js 기본 안개를 고도·태양 방향을 고려하는 대기 안개로 교체한다.
- * 태양 쪽은 따뜻한 빛으로, 반대쪽은 보랏빛으로 물들고, 높을수록 옅어진다.
+ * 해 쪽은 분홍빛 노을로, 반대쪽은 차가운 푸른빛으로 물들고, 높을수록 옅어진다.
  */
 export function installAtmosphereFog() {
   const v3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;

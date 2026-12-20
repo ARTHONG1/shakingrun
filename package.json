@@ -1,7 +1,7 @@
 {
   "name": "shakingrun-new",
   "version": "1.0.0",
-  "description": "흔들흔들 달리기 - 노을 사막 3D 레이스 (코드만으로 구현)",
+  "description": "흔들흔들 달리기 - 크리스마스 설원 3D 레이스 (코드만으로 구현)",
   "scripts": {
     "dev": "vite",
     "build": "vite build && PAGE=s vite build",

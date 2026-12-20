@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mulberry32, noise2, fbm, smoothstep, lerp, clamp } from '../noise.js';
+import { mulberry32, noise2, fbm, smoothstep, lerp } from '../noise.js';
 
 export const TRACK_WIDTH = 16; // 주로 폭(m)
 const SHOULDER = 5; // 주로 바깥 갓길
@@ -142,14 +142,16 @@ export class Track {
   }
 }
 
-/** 원래 사막 높이(평탄화 전) */
-export function duneHeight(x, z) {
-  const wx = x + 70 * fbm(x * 0.0019, z * 0.0019, 3);
-  const wz = z + 70 * fbm(x * 0.0019 + 7.1, z * 0.0019 - 3.3, 3);
-  const r1 = 1 - Math.abs(noise2(wx * 0.0052, wz * 0.0031));
-  const r2 = 1 - Math.abs(noise2(wx * 0.011 + 3, wz * 0.007 - 5));
-  const big = fbm(x * 0.0011, z * 0.0011, 4);
-  return 22 * r1 * r1 * r1 + 7 * r2 * r2 + 26 * big + 1.6 * fbm(x * 0.03, z * 0.03, 2);
+/** 설원 높이(평탄화 전): 가까이는 완만한 눈언덕, 멀리는 눈 덮인 산맥 */
+export function snowHeight(x, z) {
+  const wx = x + 60 * fbm(x * 0.0017, z * 0.0017, 3);
+  const wz = z + 60 * fbm(x * 0.0017 + 7.1, z * 0.0017 - 3.3, 3);
+  const roll = 20 * fbm(x * 0.0022, z * 0.0022, 4) + 5 * fbm(x * 0.009 + 2, z * 0.009, 2);
+  const r = 1 - Math.abs(noise2(wx * 0.0024, wz * 0.0024));
+  const r2 = 1 - Math.abs(noise2(wx * 0.0061 + 3, wz * 0.0061 - 5));
+  const far = smoothstep(420, 1250, Math.hypot(x / 1.35, z));
+  const mountain = far * (40 + 150 * r * r * r + 35 * r2 * r2 * r) ;
+  return 10 + roll + mountain + 1.2 * fbm(x * 0.035, z * 0.035, 2);
 }
 
 /** 경주로 주변을 평탄화한 최종 지형 높이 */
@@ -158,12 +160,12 @@ export function makeHeightFn(track) {
   return function height(x, z) {
     track.nearest(x, z, near);
     const d = near.dist;
-    const dune = duneHeight(x, z);
+    const hill = snowHeight(x, z);
     const amp = lerp(0.3, 1, smoothstep(30, 320, d));
-    const dh = dune * amp;
+    const dh = hill * amp;
     const flatY = near.y - 0.18;
     const t = smoothstep(TRACK_WIDTH / 2 + SHOULDER, TRACK_WIDTH / 2 + SHOULDER + 45, d);
-    // 평탄면과 사구 사이를 사구 높이 기준으로 부드럽게 이음
+    // 평탄면과 언덕 사이를 부드럽게 이음
     return lerp(flatY, Math.max(dh, flatY - 1), t);
   };
 }
@@ -175,6 +177,14 @@ float sNoise(vec2 p){
   vec2 u = f*f*(3.0-2.0*f);
   return mix(mix(sHash(i), sHash(i+vec2(1,0)), u.x), mix(sHash(i+vec2(0,1)), sHash(i+vec2(1,1)), u.x), u.y);
 }
+// 눈 결정 반짝임: 카메라가 움직이면 반짝이는 알갱이가 바뀐다
+float snowGlint(vec3 w, vec3 cam){
+  vec2 cell = floor(w.xz * 7.0);
+  vec3 v = normalize(w - cam);
+  float phase = sHash(cell) * 40.0 + dot(v, vec3(23.0, 31.0, 17.0));
+  float g = pow(max(sin(phase), 0.0), 60.0) * step(0.55, sHash(cell + 3.7));
+  return g * (1.0 - smoothstep(8.0, 70.0, length(w - cam)));
+}
 `;
 
 export function buildTerrain(track, heightFn) {
@@ -183,7 +193,8 @@ export function buildTerrain(track, heightFn) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const col = new Float32Array(pos.count * 3);
-  const low = new THREE.Color('#b8653c'), mid = new THREE.Color('#d98b55'), high = new THREE.Color('#f0b47c');
+  // 음지는 푸른 눈, 양지는 흰 눈, 가파른 산비탈은 바위
+  const low = new THREE.Color('#b9c7e6'), high = new THREE.Color('#f4f7ff'), rock = new THREE.Color('#5a5f78');
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -195,16 +206,16 @@ export function buildTerrain(track, heightFn) {
   for (let i = 0; i < pos.count; i++) {
     const h = pos.getY(i), ny = nrm.getY(i);
     const x = pos.getX(i), z = pos.getZ(i);
-    const t = clamp((h + 5) / 60, 0, 1);
-    c.copy(low).lerp(mid, smoothstep(0, 0.45, t)).lerp(high, smoothstep(0.45, 1, t));
-    // 경사면은 조금 더 짙게
-    c.multiplyScalar(lerp(0.78, 1.0, smoothstep(0.75, 0.97, ny)));
-    const v = 0.92 + 0.12 * noise2(x * 0.013, z * 0.013);
+    c.copy(low).lerp(high, smoothstep(0.82, 0.99, ny) * 0.8 + 0.2 * smoothstep(0, 80, h));
+    // 가파른 산은 눈이 못 쌓여 바위가 드러난다
+    const bare = smoothstep(0.8, 0.6, ny + 0.08 * noise2(x * 0.02, z * 0.02)) * smoothstep(30, 90, h);
+    c.lerp(rock, bare * 0.85);
+    const v = 0.95 + 0.06 * noise2(x * 0.013, z * 0.013);
     col[i * 3] = c.r * v; col[i * 3 + 1] = c.g * v; col[i * 3 + 2] = c.b * v;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;')
@@ -212,20 +223,22 @@ export function buildTerrain(track, heightFn) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;\n' + SAND_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float grain = sNoise(vSandW.xz * 3.1) * 0.5 + sNoise(vSandW.xz * 11.0) * 0.5;
-        diffuseColor.rgb *= 0.9 + 0.16 * grain;`)
+        float grain = sNoise(vSandW.xz * 0.9) * 0.5 + sNoise(vSandW.xz * 6.0) * 0.5;
+        diffuseColor.rgb *= 0.94 + 0.08 * grain;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
-          // 바람이 만든 모래 물결
+          // 바람이 다듬은 눈 물결(사스트루기)
           vec2 p = vSandW.xz;
-          float w = p.x * 0.55 + p.y * 0.32 + sNoise(p * 0.05) * 6.0;
           float dist = length(vSandW - cameraPosition);
-          float fade = 1.0 - smoothstep(30.0, 140.0, dist);
-          vec2 g = vec2(0.55, 0.32) * cos(w * 2.6) * 0.22 * fade;
-          g += (vec2(sNoise(p * 1.7), sNoise(p * 1.7 + 9.0)) - 0.5) * 0.12 * fade;
+          float fade = 1.0 - smoothstep(30.0, 160.0, dist);
+          float w = p.x * 0.21 + p.y * 0.13 + sNoise(p * 0.04) * 5.0;
+          vec2 g = vec2(0.21, 0.13) * cos(w * 2.0) * 0.35 * fade;
+          g += (vec2(sNoise(p * 0.9), sNoise(p * 0.9 + 9.0)) - 0.5) * 0.1 * fade;
           vec3 gw = vec3(-g.x, 0.0, -g.y);
           normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
-        }`);
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.6, 1.7, 2.0) * snowGlint(vSandW, cameraPosition) * diffuseColor.g;`);
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -246,7 +259,7 @@ export function buildTrackMesh(track) {
     for (let j = 0; j <= across; j++) {
       const lat = lerp(-half, half, j / across);
       const edge = smoothstep(TRACK_WIDTH / 2, half, Math.abs(lat));
-      verts.push(p.x + r.x * lat, p.y - 0.12 * edge + 0.02, p.z + r.z * lat);
+      verts.push(p.x + r.x * lat, p.y + 0.1 * edge * edge + 0.02, p.z + r.z * lat);
       attr.push(lat, s);
     }
   }
@@ -261,7 +274,7 @@ export function buildTrackMesh(track) {
   geo.setIndex(idx);
   geo.computeVertexNormals();
 
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 });
   const W2 = (TRACK_WIDTH / 2).toFixed(2), HALF = half.toFixed(2), L = track.length.toFixed(3);
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -272,29 +285,38 @@ export function buildTrackMesh(track) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
         float lat = vTrack.x, s = vTrack.y, al = abs(lat);
-        vec3 clay = vec3(0.44, 0.13, 0.06);
-        vec3 clay2 = vec3(0.36, 0.10, 0.05);
-        vec3 sand = vec3(0.85, 0.55, 0.32);
-        float g = sNoise(vTrackW.xz * 4.0) * 0.6 + sNoise(vTrackW.xz * 19.0) * 0.4;
-        vec3 c = mix(clay2, clay, g);
-        // 발자국에 다져진 가운데 부분
-        c *= 0.92 + 0.1 * smoothstep(${W2}, 0.0, al);
-        // 가장자리 흰 선
-        float line = smoothstep(0.04, 0.0, abs(al - (${W2} - 0.35)) - 0.14);
-        // 선 바로 안쪽은 살짝 어둡게 해 윤곽을 살린다
-        c *= 1.0 - 0.18 * smoothstep(${W2} - 1.6, ${W2} - 0.5, al) * step(al, ${W2} - 0.45);
-        // 100m마다 가로 표시선
+        // 다져진 눈길: 푸른빛 도는 흰색 + 밟힌 자국
+        vec3 snowA = vec3(0.80, 0.85, 0.95);
+        vec3 snowB = vec3(0.68, 0.74, 0.88);
+        float g = sNoise(vTrackW.xz * 2.5) * 0.6 + sNoise(vTrackW.xz * 13.0) * 0.4;
+        vec3 c = mix(snowB, snowA, g);
+        // 여러 갈래 썰매 자국
+        float rut = 0.0;
+        for (int k = -2; k <= 2; k++) {
+          float lx = float(k) * 2.9 + sin(s * 0.05 + float(k)) * 0.4;
+          rut += smoothstep(0.35, 0.0, abs(lat - lx));
+        }
+        c *= 1.0 - 0.08 * rut * step(al, ${W2} - 1.0);
+        // 가장자리: 빨강·흰색 사탕지팡이 줄무늬
+        float edgeD = abs(al - (${W2} - 0.4));
+        float line = smoothstep(0.05, 0.0, edgeD - 0.22);
+        float candy = step(0.5, fract((s + lat * 0.6) / 1.6));
+        vec3 lineC = mix(vec3(0.85, 0.06, 0.1), vec3(0.98, 0.97, 0.95), candy);
+        // 100m마다 초록 가로 표시선
         float sm = mod(s, 100.0);
-        float mark = smoothstep(0.04, 0.0, abs(sm - 50.0) - 0.12) * step(al, ${W2} - 0.4) * 0.6;
-        // 출발·결승 체크무늬
+        float mark = smoothstep(0.04, 0.0, abs(sm - 50.0) - 0.14) * step(al, ${W2} - 0.7);
+        c = mix(c, vec3(0.1, 0.55, 0.28), mark * 0.85);
+        c = mix(c, lineC, line);
+        // 출발·결승 체크무늬(빨강·흰색)
         float fin = step(mod(s + 0.5, ${L}), 2.4);
         float chk = mod(floor(lat / 0.8) + floor(s / 0.8), 2.0);
-        c = mix(c, vec3(0.95, 0.92, 0.86), max(line, mark));
-        c = mix(c, mix(vec3(0.02), vec3(0.9, 0.88, 0.84), chk), fin * step(al, ${W2} - 0.1));
-        // 갓길은 모래로
-        c = mix(c, sand * (0.9 + 0.15 * g), smoothstep(${W2} + 0.2, ${HALF}, al));
+        c = mix(c, mix(vec3(0.75, 0.04, 0.08), vec3(0.97), chk), fin * step(al, ${W2} - 0.1));
+        // 갓길은 폭신한 눈둑
+        c = mix(c, vec3(0.93, 0.95, 1.0) * (0.95 + 0.06 * g), smoothstep(${W2} + 0.2, ${HALF}, al));
         diffuseColor.rgb = c;
-      }`);
+      }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.4, 1.5, 1.8) * snowGlint(vTrackW, cameraPosition) * 0.7;`);
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
