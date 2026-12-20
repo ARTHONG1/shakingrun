@@ -1,6 +1,7 @@
 // 교사 PC ↔ 학생 폰 메시지(바이너리, 리틀엔디언). 방 = 주제 두 개.
-//  학생→교사  <방>/u : HELLO [1,id32,team,nameLen,name…] · STEPS [2,id32,round,raw16] · BYE [3,id32]
+//  학생→교사  <방>/u : HELLO [1,id32,team,nameLen,name…] · STEPS [2,id32,round,raw16] · BYE [3,id32] · USE [4,id32,round,item]
 //  교사→학생  <방>/d : STATE [10,round,state,tleft16(0.1초),teams,tag16,n, n×(id32,rank,team,raw16)] · KICK [11,id32,why]
+//                     ITEMS [12,round,on,n, n×(id32,item,flags)] · EVENT [13,round,kind,item,n, n×id32]
 //  tag = 교사 화면마다 다른 임의 값. 같은 방 번호를 다른 교사가 쓰고 있는지 알아본다.
 export const PREFIX = 'arthong1/sr1/';
 export const topicUp = (room) => PREFIX + room + '/u';
@@ -35,6 +36,25 @@ export function steps(id, round, raw) {
   return b;
 }
 export function bye(id) { const b = new Uint8Array(5); b[0] = 3; new DataView(b.buffer).setUint32(1, id, true); return b; }
+export function use(id, round, item) { const b = new Uint8Array(7); b[0] = 4; new DataView(b.buffer).setUint32(1, id, true); b[5] = round; b[6] = item; return b; }
+
+/** 아이템 상태: 들고 있는 아이템과 걸린 효과(비트: 1 썰매, 2 느림, 4 방패, 8 별) */
+export function items(round, on, list) {
+  const n = Math.min(list.length, MAX_PLAYERS);
+  const b = new Uint8Array(4 + n * 6), v = new DataView(b.buffer);
+  b[0] = 12; b[1] = round; b[2] = on ? 1 : 0; b[3] = n;
+  for (let i = 0; i < n; i++) { const o = 4 + i * 6; v.setUint32(o, list[i].id, true); b[o + 4] = list[i].item; b[o + 5] = list[i].flags; }
+  return b;
+}
+/** 순간 소식. kind: 1 산타 등장, 2 맞음, 3 방패로 막음, 4 별로 튕김 */
+export const EV = { santa: 1, hit: 2, shield: 3, star: 4 };
+export function event(round, kind, item, ids = []) {
+  const n = Math.min(ids.length, MAX_PLAYERS);
+  const b = new Uint8Array(5 + n * 4), v = new DataView(b.buffer);
+  b[0] = 13; b[1] = round; b[2] = kind; b[3] = item; b[4] = n;
+  for (let i = 0; i < n; i++) v.setUint32(5 + i * 4, ids[i], true);
+  return b;
+}
 
 export function state(round, st, tleft, teams, tag, list) {
   const n = Math.min(list.length, MAX_PLAYERS);
@@ -50,8 +70,20 @@ export function kick(id, why = 0) { const b = new Uint8Array(6); b[0] = 11; new 
 
 /** 어떤 메시지든 객체로. 형식이 틀리면 null */
 export function decode(b) {
-  if (!b || b.length < 5) return null;
+  if (!b || b.length < 4) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.length), t = b[0];
+  if (t === 12 && b.length === 4 + b[3] * 6) {
+    const list = [];
+    for (let i = 0; i < b[3]; i++) { const o = 4 + i * 6; list.push({ id: v.getUint32(o, true), item: b[o + 4], flags: b[o + 5] }); }
+    return { t, round: b[1], on: !!b[2], list };
+  }
+  if (b.length < 5) return null;
+  if (t === 4 && b.length === 7) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
+  if (t === 13 && b.length === 5 + b[4] * 4) {
+    const ids = [];
+    for (let i = 0; i < b[4]; i++) ids.push(v.getUint32(5 + i * 4, true));
+    return { t, round: b[1], kind: b[2], item: b[3], ids };
+  }
   if (t === 1 && b.length >= 7 && b.length === 7 + b[6]) return { t, id: v.getUint32(1, true), team: b[5], name: cleanName(td.decode(b.subarray(7))) };
   if (t === 2 && b.length === 8) return { t, id: v.getUint32(1, true), round: b[5], raw: v.getUint16(6, true) };
   if (t === 3 && b.length === 5) return { t, id: v.getUint32(1, true) };

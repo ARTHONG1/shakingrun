@@ -224,7 +224,7 @@ export class RaceSim {
       const surge = 0.75 + 0.35 * Math.sin(t * 0.35 + p.burst) + 0.15 * Math.sin(t * 1.3 + p.burst * 2);
       let r = p.rate * surge * (this.fever ? 1.35 : 1);
       if (this.fever) r *= 2; // 피버 타임 2배
-      p.localSteps += r * dt;
+      p.localSteps += r * dt * (this.multOf ? this.multOf(p) : 1); // 아이템 효과(썰매·별·느림)
     }
   }
 

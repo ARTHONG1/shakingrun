@@ -6,8 +6,11 @@ const KEY = 'sr_teacher';
 const STATES = { intro: 0, countdown: 1, race: 2, finish: 3 };
 
 export class Room {
-  constructor(sim, { onRoster, onNet }) {
+  constructor(sim, { onRoster, onNet, items }) {
     this.sim = sim;
+    this.items = items;
+    this.itemV = -1;
+    this.itemT = 0;
     this.onRoster = onRoster;
     this.onNet = onNet;
     this.players = new Map(); // id → {id,name,team,raw,score,seen,last}
@@ -51,6 +54,7 @@ export class Room {
       for (const p of s.players) this.players.set(p.id, { ...p, seen: 0, last: 0 });
       this.order = s.players.map((p) => p.id);
       this.sim.duration = s.duration || this.sim.duration;
+      if (this.items) { this.items.on = s.itemsOn ?? true; this.items.load(s.items); }
       this.applyRoster();
       const el = (Date.now() - s.stateAt) / 1000;
       if (s.state === 'race' && el >= this.sim.duration) this.sim.resume('finish', el - this.sim.duration);
@@ -68,7 +72,7 @@ export class Room {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
-        state: this.sim.state, stateAt: this.stateAt,
+        state: this.sim.state, stateAt: this.stateAt, itemsOn: this.items?.on, items: this.items?.dump(),
         players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, score: sp ? sp.localSteps : p.score }; }),
       }));
     } catch {}
@@ -105,7 +109,7 @@ export class Room {
 
   recv(b) {
     const m = P.decode(b);
-    if (!m || m.t > 3) return;
+    if (!m || m.t > 4) return;
     const now = performance.now();
     let p = this.players.get(m.id);
     if (m.t === 1) { // HELLO
@@ -129,7 +133,10 @@ export class Room {
       const d = Math.min(m.raw - p.raw, Math.ceil(12 * dt) + 6);
       p.raw += d; p.last = now;
       const sp = this.simP(m.id);
-      if (sp) { sp.localSteps += d * (this.sim.fever ? 2 : 1); sp.glow = Math.max(sp.glow, 0); }
+      if (sp) { sp.localSteps += d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1); sp.glow = Math.max(sp.glow, 0); }
+    } else if (m.t === 4 && p) { // USE: 폰의 아이템 버튼
+      p.seen = now;
+      if (m.round === this.round) this.items?.use(m.id, m.item);
     } else if (m.t === 3 && p) p.seen = 0; // BYE: 명단은 유지(다시 들어오면 이어서)
   }
 
@@ -146,9 +153,20 @@ export class Room {
       if (sim.state === 'intro') for (const p of this.players.values()) { p.raw = 0; p.score = 0; }
       this.sendT = 0; this.save();
     }
-    if (now - this.sendT >= 1) { this.sendT = now; this.broadcast(); }
+    if (now - this.sendT >= 1) { this.sendT = now; this.broadcast(); this.sendItems(); }
+    else if (this.items && this.items.version !== this.itemV && now - this.itemT >= 0.15) this.sendItems();
     if (now - this.saveT >= 1) { this.saveT = now; this.save(); }
   }
+  /** 아이템이 바뀌면 바로, 아니어도 1초마다(놓친 폰이 따라오게) */
+  sendItems() {
+    const it = this.items; if (!it) return;
+    this.itemV = it.version; this.itemT = performance.now() / 1000;
+    const list = this.sim.players.map((sp) => ({ id: sp.id, item: it.held(sp.id), flags: it.flags(sp.id) }));
+    this.link.publish(P.topicDown(this.code), P.items(this.round, it.on, list));
+  }
+  /** 산타 등장·공격 결과 같은 순간 소식 */
+  sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids)); }
+  setItems(on) { this.items?.setOn(on); this.save(); }
   broadcast() {
     const sim = this.sim;
     const list = (sim.sorted || sim.players).map((sp, i) => ({ id: sp.id, rank: i + 1, team: sp.teamIdx, raw: Math.floor(sp.localSteps) }));

@@ -141,6 +141,28 @@
   #roomBadge.show { opacity: .9; }
   #hud[data-state="intro"] #left, #hud[data-state="intro"] #right { opacity: 0; }
   @keyframes popin { from { transform: scale(.6); opacity: 0; } }
+
+  /* 아이템전 */
+  #santaBanner { position: absolute; top: 150px; left: 50%; transform: translateX(-50%) translateY(-20px) scale(.7); opacity: 0; white-space: nowrap;
+    font-size: 34px; font-weight: 900; padding: 10px 30px; border-radius: 99px; color: #fff; pointer-events: none;
+    background: linear-gradient(135deg, #c8102e, #e8304a 45%, #1f8a4c); border: 3px solid #fff; box-shadow: 0 0 0 4px #c8102e, 0 0 50px rgba(255, 90, 90, .7);
+    text-shadow: 0 2px 0 rgba(0,0,0,.3); transition: .4s cubic-bezier(.2,1.5,.3,1); }
+  #santaBanner.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  #fever.show ~ #santaBanner.show { top: 205px; }
+  #itemFeed { position: absolute; right: 18px; bottom: 90px; width: 300px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .fi { padding: 7px 12px; border-radius: 12px; font-size: 14px; background: rgba(12, 20, 52, .62); border: 1px solid var(--line); animation: popin .35s; transition: opacity 1s; max-width: 100%; }
+  .fi.atk { border-color: #9fe0ff; } .fi.buff { border-color: #ffd36b; } .fi.gift { border-color: #ff7fb0; }
+  .fi.old { opacity: .35; }
+  .row .it { font-size: 14px; letter-spacing: -.1em; }
+  #hud[data-state="finish"] #itemFeed, #hud[data-state="intro"] #itemFeed { opacity: 0; }
+  #itemLegend { position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); display: none; gap: 6px; padding: 8px 10px; flex-wrap: nowrap; }
+  #itemLegend.show { display: flex; }
+  #itemLegend span { display: flex; flex-direction: column; align-items: center; padding: 4px 8px; font-size: 12px; font-weight: 800; min-width: 92px; }
+  #itemLegend b { font-size: 24px; }
+  #itemLegend i { font-style: normal; font-weight: 500; font-size: 11px; opacity: .75; }
+  #hud[data-state="intro"] #itemLegend { bottom: 20px; left: auto; right: 18px; transform: none; display: none; }
+  #hud[data-state="intro"] #itemLegend.show { display: grid; grid-template-columns: repeat(3, auto); }
+  #btnItems.on { background: linear-gradient(135deg, #c8102e, #ff5a7a) !important; color: #fff; }
 </style>
 </head>
 <body>
@@ -175,7 +197,11 @@
     </div>
     <span class="sep"></span>
     <button id="btnMute">🔊 소리 끄기</button>
+    <button id="btnItems" title="산타가 선물을 떨어뜨리는 아이템전 (I)">🎁 아이템전</button>
   </div>
+  <div id="santaBanner"></div>
+  <div id="itemFeed"></div>
+  <div id="itemLegend" class="glass"></div>
   <div id="stats"></div>
   <div id="roomBadge" class="glass"></div>
   <div id="lobby" class="glass" hidden>
@@ -197,7 +223,7 @@
     <h1>흔들흔들 달리기</h1>
     <div class="sub">❄ CHRISTMAS SNOW RACE ❄</div>
     <div class="cta">화면을 클릭하면 경기장이 열립니다</div>
-    <div class="keys"><kbd>Space</kbd> 출발 · <kbd>R</kbd> 다시 · <kbd>A</kbd> 자동 카메라 · <kbd>1</kbd>–<kbd>7</kbd> 카메라 · <kbd>M</kbd> 소리 · <kbd>H</kbd> 화면 정보 숨기기</div>
+    <div class="keys"><kbd>Space</kbd> 출발 · <kbd>R</kbd> 다시 · <kbd>A</kbd> 자동 카메라 · <kbd>1</kbd>–<kbd>7</kbd> 카메라 · <kbd>M</kbd> 소리 · <kbd>I</kbd> 아이템전 · <kbd>H</kbd> 화면 정보 숨기기</div>
   </div>
 </div>
 

@@ -39,12 +39,37 @@
   body.shake #big { animation: bump .12s; }
   body.fever { background: linear-gradient(180deg, #7d1022, #d4213d 50%, #1f8a4c); }
   .warn { color: #ffe08a; font-size: 13px; }
+  /* 아이템 */
+  #bItem { display: none; flex-direction: column; align-items: center; gap: 2px; padding: 14px 16px 12px; border-radius: 24px; color: #fff;
+    background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c, #ff5a5a) 85%, #fff), var(--c, #ff5a5a) 60%, color-mix(in srgb, var(--c, #ff5a5a) 55%, #000));
+    box-shadow: 0 7px 0 color-mix(in srgb, var(--c, #ff5a5a) 45%, #000), 0 0 40px color-mix(in srgb, var(--c, #ff5a5a) 70%, transparent);
+    text-shadow: 0 2px 4px rgba(0,0,0,.45); animation: wobble 1.2s ease-in-out infinite; }
+  #bItem.on { display: flex; }
+  #bItem.new { animation: gotit .6s cubic-bezier(.2,1.6,.3,1), wobble 1.2s ease-in-out .6s infinite; }
+  #bItem .e { font-size: 58px; line-height: 1.05; }
+  #bItem .n { font-size: 22px; font-weight: 900; }
+  #bItem .d { font-size: 14px; font-weight: 700; opacity: .92; }
+  #bItem .tap { font-size: 12px; opacity: .8; margin-top: 2px; }
+  #bItem:active { transform: translateY(4px) scale(.97); }
+  #fx { display: flex; gap: 6px; justify-content: center; min-height: 0; flex-wrap: wrap; }
+  #fx span { padding: 4px 10px; border-radius: 99px; font-size: 14px; font-weight: 800; background: rgba(255,255,255,.18); }
+  #fx .slow { background: #7cc8ff; color: #0b1230; } #fx .boost { background: #ff5a3c; } #fx .star { background: #ffd36b; color: #3a2400; } #fx .shield { background: #ff7fb0; }
+  #toast { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -20px) scale(.7); opacity: 0; pointer-events: none; transition: .35s cubic-bezier(.2,1.5,.3,1);
+    padding: 14px 24px; border-radius: 22px; font-size: 26px; font-weight: 900; white-space: nowrap; background: rgba(10,18,50,.85); border: 3px solid #fff; z-index: 3; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  body.slow::after { background: linear-gradient(#e6f6ff, #9fd8ff); }
+  body.slow #big { color: #bfe8ff; text-shadow: 0 0 30px #7cc8ff; }
+  body.frost { animation: frost .6s; }
+  @keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg) scale(1.03); } }
+  @keyframes gotit { 0% { transform: scale(.2) rotate(-20deg); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes frost { 0%, 100% { box-shadow: inset 0 0 0 0 #bfe8ff; } 30% { box-shadow: inset 0 0 120px 40px #bfe8ff; } }
   @keyframes bump { 50% { transform: scale(1.08); } }
   @keyframes snow { to { transform: translateY(150px); } }
 </style>
 </head>
 <body>
 <div id="net"><span id="dot"></span><span id="netT">연결 준비</span></div>
+<div id="toast"></div>
 <main>
   <section id="vJoin" class="on">
     <h1>흔들흔들 달리기</h1>
@@ -60,6 +85,8 @@
     <div id="big">0</div>
     <div id="rank"></div>
     <div id="bar"><i></i></div>
+    <div id="fx"></div>
+    <button id="bItem"><span class="e"></span><span class="n"></span><span class="d"></span><span class="tap">눌러서 쓰기!</span></button>
     <button id="bMotion" hidden>흔들기 센서 켜기</button>
     <div class="warn" id="pWarn"></div>
   </section>

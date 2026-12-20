@@ -1,0 +1,173 @@
+// 아이템전: 정해진 시간마다 산타가 선물을 뿌려 절반 정도가 아이템을 받고, 학생은 폰 버튼으로 쓴다.
+// 판정은 교사 PC가 한다(이 파일은 three.js 없이 순수 로직 — 학생 폰도 표만 가져다 쓴다).
+
+export const SLEIGH = 1, COOKIE = 2, SNOWBALL = 3, BLIZZARD = 4, SHIELD = 5, STAR = 6;
+export const ITEMS = [
+  null,
+  { e: '🦌', n: '루돌프 썰매', d: '5초 동안 흔들기 ×2', c: '#ff5a5a' },
+  { e: '🍪', n: '진저 쿠키', d: '바로 +15걸음', c: '#e0a060' },
+  { e: '❄️', n: '눈덩이', d: '바로 앞 친구 3초 느리게', c: '#9fe0ff', atk: true },
+  { e: '🌨️', n: '눈보라', d: '1~3등 4초 느리게', c: '#c9e6ff', atk: true },
+  { e: '🍬', n: '사탕 방패', d: '공격 한 번 막기', c: '#ff7fb0' },
+  { e: '⭐', n: '크리스마스 별', d: '4초 무적 + 흔들기 ×1.5', c: '#ffd36b' },
+];
+export const FX = { boost: 1, slow: 2, shield: 4, star: 8 };
+export const RES = { hit: 1, shield: 2, star: 3 };
+
+/** 산타 등장 → 선물 놓기 → 착지(지급)까지 걸리는 시간(초) */
+export const RELEASE = 3.2, LAND = 4.8, FLY = 6.6;
+const ATK_COOLDOWN = 5;
+
+/** 경기 시간에 맞춘 산타 등장 시각: 10초부터 15초마다, 끝나기 15초 전까지(60초 → 10·25·40초) */
+export function dropTimes(duration) {
+  const out = [];
+  for (let t = 10; t <= duration - 15; t += 15) out.push(t);
+  if (!out.length && duration >= 14) out.push(Math.round(duration / 2));
+  return out;
+}
+
+/** 순위가 낮을수록 강한 아이템(따라잡기). f: 0 = 1등, 1 = 꼴등 */
+function weights(rank, n) {
+  const f = n > 1 ? (rank - 1) / (n - 1) : 0;
+  return [0, 1 + 2.5 * f, 3 - 1.5 * f, rank === 1 || n < 2 ? 0 : 2, n < 2 ? 0 : 0.6 + 1.6 * f, 3 - 2.6 * f, Math.max(0, f - 0.45) * 6];
+}
+
+export class Items {
+  constructor(sim, { on = true, auto = false } = {}) {
+    this.sim = sim;
+    this.on = on;
+    this.auto = auto; // 데모: 가짜 선수가 알아서 쓴다
+    this.st = new Map(); // id → {it, boost, slow, star, shield, atk, autoAt}
+    this.version = 0;
+    this.listeners = [];
+    this.pending = null;
+    this.done = new Set();
+    this.phase = sim.state;
+    this.sig = '';
+    this.sigT = 0;
+    this.rnd = Math.random;
+    sim.multOf = (p) => this.mult(p.id);
+  }
+  listen(fn) { this.listeners.push(fn); }
+  emit(ev) { for (const f of this.listeners) f(ev); }
+  bump() { this.version = (this.version + 1) | 0; }
+  s(id) {
+    let s = this.st.get(id);
+    if (!s) this.st.set(id, (s = { it: 0, boost: 0, slow: 0, star: 0, shield: false, atk: -99, autoAt: 0 }));
+    return s;
+  }
+  get t() { return this.sim.state === 'race' ? this.sim.stateTime : 1e9; }
+  held(id) { return this.on ? this.st.get(id)?.it || 0 : 0; }
+  flags(id) {
+    const s = this.st.get(id); if (!s || !this.on) return 0;
+    const t = this.t;
+    return (s.boost > t ? FX.boost : 0) | (s.slow > t && !(s.star > t) ? FX.slow : 0) | (s.shield ? FX.shield : 0) | (s.star > t ? FX.star : 0);
+  }
+  /** 흔들기 1회가 몇 걸음으로 쳐지는지 */
+  mult(id) {
+    const f = this.flags(id);
+    return (f & FX.boost ? 2 : 1) * (f & FX.star ? 1.5 : f & FX.slow ? 0.5 : 1);
+  }
+  clear() { this.st.clear(); this.pending = null; this.done = new Set(); this.bump(); }
+  setOn(on) { this.on = on; if (!on) this.clear(); this.bump(); }
+
+  /** 새로고침 복구용 */
+  dump() { return [...this.st].filter(([, s]) => s.it || s.shield).map(([id, s]) => [id, s.it, s.shield ? 1 : 0]); }
+  load(arr) { for (const [id, it, sh] of arr || []) Object.assign(this.s(id), { it, shield: !!sh }); this.bump(); }
+
+  update() {
+    const sim = this.sim;
+    if (sim.state !== this.phase) {
+      this.phase = sim.state;
+      if (sim.state === 'intro' || sim.state === 'countdown') this.clear();
+      if (sim.state === 'race') {
+        // 경기 중 새로고침이면 이미 지나간 산타는 다시 부르지 않는다
+        this.done = new Set();
+        dropTimes(sim.duration).forEach((T, i) => sim.stateTime > T + 1 && this.done.add(i));
+      }
+      if (sim.state === 'finish') { this.pending = null; for (const s of this.st.values()) { s.it = 0; s.shield = false; } }
+      this.bump();
+    }
+    if (sim.state !== 'race' || !this.on) return;
+    const t = sim.stateTime;
+    dropTimes(sim.duration).forEach((T, i) => {
+      if (this.done.has(i) || t < T) return;
+      this.done.add(i);
+      this.pending = { T, stage: 0, gifts: [] };
+      this.emit({ type: 'santa', n: i });
+    });
+    const d = this.pending;
+    if (d && d.stage === 0 && t >= d.T + RELEASE) { d.stage = 1; d.gifts = this.pick(); this.emit({ type: 'release', gifts: d.gifts }); }
+    if (d && d.stage === 1 && t >= d.T + LAND) {
+      this.pending = null;
+      const got = d.gifts.filter((g) => this.sim.players.some((p) => p.id === g.id) && !this.s(g.id).it);
+      for (const g of got) this.s(g.id).it = g.item;
+      this.bump();
+      this.emit({ type: 'gift', gifts: got });
+    }
+    // 효과가 끝나는 순간도 폰에 알린다
+    this.sigT += 1;
+    if (this.sigT >= 6) {
+      this.sigT = 0;
+      let sig = '';
+      for (const [id] of this.st) sig += this.flags(id) + ',';
+      if (sig !== this.sig) { this.sig = sig; this.bump(); }
+    }
+    if (this.auto) {
+      for (const [id, s] of this.st) {
+        if (!s.it) continue;
+        if (!s.autoAt) s.autoAt = t + 1.2 + this.rnd() * 4;
+        else if (t >= s.autoAt) this.use(id, s.it);
+      }
+    }
+  }
+
+  /** 선물 받을 사람: 아이템이 없는 사람 중에서 전체의 절반 정도를 무작위로 */
+  pick() {
+    const list = this.sim.sorted || this.sim.players, n = list.length;
+    const want = Math.max(1, Math.round(n / 2));
+    const free = list.filter((p) => !this.s(p.id).it);
+    for (let i = free.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [free[i], free[j]] = [free[j], free[i]]; }
+    return free.slice(0, want).map((p) => ({ id: p.id, item: this.roll(p.rank, n) }));
+  }
+  roll(rank, n) {
+    const w = weights(rank, n), sum = w.reduce((a, b) => a + b, 0);
+    let r = this.rnd() * sum;
+    for (let k = 1; k < w.length; k++) if ((r -= w[k]) < 0) return k;
+    return COOKIE;
+  }
+
+  /** 학생이 버튼을 눌렀다. item: 폰이 들고 있다고 믿는 아이템(다르면 무시) */
+  use(id, item = 0) {
+    const sim = this.sim, s = this.st.get(id);
+    if (!this.on || sim.state !== 'race' || !s || !s.it || (item && s.it !== item)) return false;
+    const t = sim.stateTime, it = s.it;
+    if (ITEMS[it].atk && t - s.atk < ATK_COOLDOWN) return false;
+    const list = sim.sorted || sim.players, me = list.findIndex((p) => p.id === id);
+    if (me < 0) return false;
+    s.it = 0; s.autoAt = 0;
+    const ev = { type: 'use', id, item: it, hits: [] };
+    if (it === SLEIGH) s.boost = t + 5;
+    else if (it === COOKIE) list[me].localSteps += 15;
+    else if (it === SHIELD) s.shield = true;
+    else if (it === STAR) s.star = t + 4;
+    else if (it === SNOWBALL) {
+      s.atk = t;
+      const tg = list[me > 0 ? me - 1 : 1]; // 1등은 바로 뒤 친구에게
+      if (tg) ev.hits.push(this.hit(tg.id, 3));
+    } else if (it === BLIZZARD) {
+      s.atk = t;
+      for (const p of list.filter((p) => p.id !== id).slice(0, 3)) ev.hits.push(this.hit(p.id, 4));
+    }
+    this.bump();
+    this.emit(ev);
+    return true;
+  }
+  hit(id, dur) {
+    const s = this.s(id), t = this.sim.stateTime;
+    if (s.star > t) return { id, res: RES.star };
+    if (s.shield) { s.shield = false; return { id, res: RES.shield }; }
+    s.slow = Math.max(s.slow, t + dur);
+    return { id, res: RES.hit };
+  }
+}

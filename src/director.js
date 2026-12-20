@@ -15,6 +15,8 @@ export const SHOTS = {
   front: '선두 정면',
   crane: '크레인 스윕',
   winner: '우승자 오빗',
+  santa: '🎅 산타 썰매',
+  focus: '❄️ 명중 클로즈업',
 };
 export const SHOT_KEYS = ['orbit', 'chase', 'side', 'fpv', 'top', 'front', 'crane'];
 
@@ -53,7 +55,22 @@ export class CameraDirector {
 
   manual(shot) {
     this.auto = false;
+    this.hold = null;
     this.cutTo(shot);
+  }
+
+  /** 아이템전 특별 샷: 자동 카메라일 때 경기 중에만 sec초 동안 순환을 멈추고 잡는다 */
+  special(kind, sec) {
+    if (!this.auto || this.sim.state !== 'race') return;
+    this.hold = { shot: kind, t: sec };
+    this.cutTo(kind);
+  }
+  /** 공격 맞은 친구를 잠깐 클로즈업(산타가 지나가는 중이면 산타 우선) */
+  focusOn(p, sec) {
+    if (!this.auto || this.sim.state !== 'race' || this.hold?.shot === 'santa') return;
+    this.target = p;
+    this.hold = { shot: 'focus', t: sec };
+    this.cutTo('focus', true);
   }
 
   /** 상위권 무리의 중심과 진행 방향 */
@@ -68,6 +85,7 @@ export class CameraDirector {
 
   autoDirect() {
     const st = this.sim.state;
+    if (this.hold) return;
     if (st === 'intro') {
       if (this.shot !== 'orbit') this.cutTo('orbit');
     } else if (st === 'countdown') {
@@ -90,7 +108,12 @@ export class CameraDirector {
 
   update(dt, time) {
     this.shotTime += dt;
+    if (this.hold && ((this.hold.t -= dt) <= 0 || !this.auto || this.sim.state !== 'race')) {
+      this.hold = null;
+      if (this.shot === 'santa' || this.shot === 'focus') this.shotTime = 99; // 다음 순환 샷으로
+    }
     if (this.auto) this.autoDirect();
+    if (!this.auto && (this.shot === 'santa' || this.shot === 'focus') && !this.hold) this.cutTo('chase');
     const { sim, _p, _t, _r, _tp, _tl, _c } = this;
     const T = this.shotTime;
     let follow = 3.0, lookFollow = 6.0, targetRoll = 0, fov = 50;
@@ -180,6 +203,28 @@ export class CameraDirector {
         _tp.y += 1.5;
         _tl.set(leader.x, leader.y + 1.3, leader.z);
         follow = 5; lookFollow = 8; fov = 40;
+        break;
+      }
+      case 'santa': {
+        // 무리 뒤 옆에서 올려다보며 앞쪽 하늘의 썰매를 잡고, 선물이 떨어지면 무리로 시선을 내린다
+        this.pack(_c, 8);
+        track.sample(sim.sCenter(leader) - 2, _p, _t, _r);
+        const cs = sunSide(_r), fx = this.fx;
+        _tp.copy(_c).addScaledVector(_t, -13).addScaledVector(_r, cs * 7);
+        _tp.y = _c.y + 3.2;
+        const down = fx ? fx.down : 1;
+        _tl.copy(_c).addScaledVector(_t, 4); _tl.y += 1.4;
+        if (fx && down < 1) _tl.lerp(fx.sleigh, (1 - down) * 0.85);
+        follow = 3; lookFollow = 3.5; fov = lerp(60, 50, down);
+        break;
+      }
+      case 'focus': {
+        const p = this.target || leader;
+        track.sample(sim.sCenter(p), _p, _t, _r);
+        _tp.set(p.x, p.y, p.z).addScaledVector(_t, 5.5).addScaledVector(_r, sunSide(_r) * 3);
+        _tp.y = p.y + 2.2;
+        _tl.set(p.x, p.y + 1.3, p.z);
+        follow = 6; lookFollow = 10; fov = 44;
         break;
       }
       case 'winner': {

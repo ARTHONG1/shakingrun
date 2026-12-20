@@ -120,13 +120,36 @@ async (page) => {
     // 6) 끝까지 흔들기(빠르기 다르게) → 피버 → 결과 발표 순위가 아이폰 > 갤럭시 > 작은폰
     await cap('끝까지 흔들기 (피버 타임 포함)');
     const tick = setInterval(() => t.evaluate(() => { const d = document.getElementById('e2eCap'), s = window.__game.sim; if (d && s.state === 'race') d.textContent = `🤖 검사 중 · 끝까지 흔들기 ${Math.ceil(s.timeLeft)}초${s.fever ? ' 🔥피버' : ''}`; }).catch(() => {}), 500);
-    await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, 999, phones[i].gap)).then(() => badge(p, false))));
+    const shaking = Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, 999, phones[i].gap)).then(() => badge(p, false))));
+
+    // 6-1) 아이템전: 산타가 지나가며 선물 → 받은 폰에 아이템 버튼 → 눌러서 사용 → 교사 화면 기록
+    const itemCheck = (async () => {
+      if (!(await t.evaluate(() => window.__game.items.on))) return '아이템전 꺼짐';
+      await t.waitForFunction(() => window.__game.director.shot === 'santa' || window.__game.sim.players.some((p) => window.__game.items.held(p.id)), null, { timeout: 30000 });
+      await cap('🎅 산타 등장 · 선물 투하 기다리기');
+      await t.waitForFunction(() => window.__game.sim.players.some((p) => window.__game.items.held(p.id)), null, { timeout: 20000 });
+      const got = await t.evaluate(() => window.__game.sim.players.filter((p) => window.__game.items.held(p.id)).map((p) => p.name));
+      const i = phones.findIndex((ph) => got.includes(ph.name));
+      await ps[i].locator('#bItem.on').waitFor({ timeout: 8000 });
+      const label = (await ps[i].locator('#bItem .n').textContent()).trim();
+      await cap(`${phones[i].name} 선물 받음 · ${label} 버튼 누르기`);
+      await press(ps[i].locator('#bItem'));
+      await t.waitForFunction((n) => { const g = window.__game, p = g.sim.players.find((x) => x.name === n); return !g.items.held(p.id) && document.getElementById('itemFeed').textContent.includes(n); }, phones[i].name, { timeout: 8000 });
+      const feed = await t.evaluate(() => document.getElementById('itemFeed').firstElementChild?.textContent.trim());
+      await cap(`선물 ${got.length}/${phones.length}명 · 사용 기록 "${feed}"`, 1);
+      return `선물 ${got.join(', ')} · ${feed}`;
+    })();
+    const [, itemRes] = await Promise.all([shaking, itemCheck]);
+    log.push('✔ 아이템전 ' + itemRes);
     clearInterval(tick);
     await t.waitForFunction(() => window.__game.sim.state === 'finish' && document.getElementById('podium').classList.contains('show'), null, { timeout: 15000 });
     await wait(1800); // 늦게 도착한 흔들기까지 반영 후 확정
     const final = await t.evaluate(() => window.__game.sim.finalRanking.map((p) => [p.name, Math.floor(p.localSteps)]));
     const ends = await Promise.all(ps.map((p) => p.locator('#msg').textContent()));
-    if (final.map((x) => x[0]).join() !== phones.map((x) => x.name).join()) throw Error('최종 순위 이상 ' + JSON.stringify(final));
+    // 아이템 효과(썰매·눈덩이 등)로 순위가 바뀔 수 있으므로, 교사 화면 걸음 순서대로 발표됐는지와 폰 흔들기 횟수 순서를 각각 확인한다
+    if (final.some((x, k) => k && x[1] > final[k - 1][1])) throw Error('최종 순위 이상 ' + JSON.stringify(final));
+    const raws = await Promise.all(ps.map((p) => p.evaluate(() => window.__s.me.raw)));
+    if (!(raws[0] > raws[1] && raws[1] > raws[2])) throw Error('흔들기 횟수 순서 이상 ' + raws.join('/'));
     if (!ends.every((x) => /경기 끝/.test(x))) throw Error('폰 종료 표시 이상');
     await cap('결과 발표 ' + final.map((x) => `${x[0]} ${x[1]}`).join(' > '), 1);
     if (errors.length) throw Error('페이지 오류');

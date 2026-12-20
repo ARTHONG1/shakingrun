@@ -170,6 +170,90 @@ export function fanfare() {
   }
 }
 
+// --- 아이템전 효과음
+/** 종소리 한 번: 비정수 배음이 섞인 사인파 */
+function bell(t, f, v = 1, dur = 0.6) {
+  for (const [m, a] of [[1, 1], [2.76, 0.45], [5.4, 0.22]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = f * m;
+    env(g, t, 0.002, 0.09 * v * a, dur / m);
+    o.connect(g); g.connect(music); o.start(t); o.stop(t + dur + 0.1);
+  }
+}
+/** 산타 등장: 방울 짤랑 + '징글벨' 첫 소절 */
+export function sleighBells() {
+  if (!ac) return;
+  const t = ac.currentTime + 0.05;
+  for (let k = 0; k < 36; k++) {
+    const s = ac.createBufferSource(); s.buffer = hat.buf || noiseBuffer(0.2);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 6000 + Math.random() * 3000; bp.Q.value = 8;
+    const g = ac.createGain(); env(g, t + k * 0.085, 0.002, 0.16 * (k % 2 ? 0.6 : 1), 0.12);
+    s.connect(bp); bp.connect(g); g.connect(master); s.start(t + k * 0.085);
+  }
+  const E = 659.3, G = 784, C = 523.3, D = 587.3;
+  [[E, 0], [E, 1], [E, 2], [E, 4], [E, 5], [E, 6], [E, 8], [G, 9], [C, 10], [D, 11], [E, 12]].forEach(([f, b]) => bell(t + 0.4 + b * 0.18, f, b === 12 ? 1.4 : 1, b === 12 ? 1.6 : 0.5));
+}
+/** 선물이 머리 위에 닿을 때: 뿅 + 반짝 */
+export function giftPop() {
+  if (!ac) return;
+  const t = ac.currentTime;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(380, t); o.frequency.exponentialRampToValueAtTime(1300, t + 0.09);
+  env(g, t, 0.003, 0.22, 0.14);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3);
+  [12, 16, 19, 24].forEach((s, k) => bell(t + 0.06 + k * 0.05, 523.3 * Math.pow(2, s / 12), 0.7, 0.4));
+}
+/** 아이템 사용 */
+export function itemUse(item) {
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (item === 3) { // 눈덩이: 휙 던지는 소리
+    const s = ac.createBufferSource(); s.buffer = noiseBuffer(0.5);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(600, t); bp.frequency.exponentialRampToValueAtTime(2600, t + 0.3);
+    const g = ac.createGain(); env(g, t, 0.05, 0.35, 0.3);
+    s.connect(bp); bp.connect(g); g.connect(master); s.start(t);
+  } else if (item === 4) { // 눈보라: 길게 휘몰아치는 바람
+    const s = ac.createBufferSource(); s.buffer = noiseBuffer(2);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.5;
+    bp.frequency.setValueAtTime(300, t); bp.frequency.linearRampToValueAtTime(1800, t + 0.8); bp.frequency.linearRampToValueAtTime(500, t + 1.8);
+    const g = ac.createGain(); env(g, t, 0.3, 0.5, 1.5);
+    s.connect(bp); bp.connect(g); g.connect(master); s.start(t);
+  } else {
+    // 좋은 효과: 아이템마다 다른 상승 아르페지오
+    const arp = { 1: [0, 4, 7, 12, 16], 2: [0, 7, 12], 5: [0, 5, 9, 12], 6: [0, 4, 7, 11, 14, 19, 24] }[item] || [0, 7];
+    arp.forEach((s, k) => bell(t + k * 0.055, 523.3 * Math.pow(2, s / 12), 0.9, 0.5));
+    if (item === 1) sleighShake(t, 1.2);
+  }
+}
+function sleighShake(t, sec) {
+  for (let k = 0; k < sec / 0.07; k++) {
+    const s = ac.createBufferSource(); s.buffer = hat.buf || noiseBuffer(0.2);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 7000; bp.Q.value = 6;
+    const g = ac.createGain(); env(g, t + k * 0.07, 0.002, 0.08, 0.08);
+    s.connect(bp); bp.connect(g); g.connect(master); s.start(t + k * 0.07);
+  }
+}
+/** 공격 결과: 1 맞음(퍽), 2 방패(땡), 3 별(튕김) */
+export function hitSfx(res) {
+  if (!ac) return;
+  const t = ac.currentTime;
+  if (res === 1) {
+    const s = ac.createBufferSource(); s.buffer = noiseBuffer(0.4);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(200, t + 0.25);
+    const g = ac.createGain(); env(g, t, 0.003, 0.7, 0.25);
+    s.connect(lp); lp.connect(g); g.connect(master); s.start(t);
+    kick(t, 0.6);
+  } else if (res === 2) {
+    bell(t, 880, 1.6, 0.9); bell(t + 0.08, 1318.5, 1.2, 0.7);
+  } else {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(500, t); o.frequency.exponentialRampToValueAtTime(1800, t + 0.15); o.frequency.exponentialRampToValueAtTime(900, t + 0.3);
+    env(g, t, 0.005, 0.25, 0.3);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.5);
+  }
+}
+
 export function toggleMute() {
   if (!ac) return muted;
   muted = !muted;

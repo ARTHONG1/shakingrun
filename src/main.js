@@ -12,7 +12,10 @@ import { HUD } from './hud.js';
 import * as audio from './audio.js';
 import { Room } from './net/room.js';
 import { Lobby } from './lobby.js';
-import { MAX_PLAYERS } from './net/proto.js';
+import { MAX_PLAYERS, EV } from './net/proto.js';
+import { Items, RES } from './items.js';
+import { ItemFX } from './santa.js';
+import { ItemHUD } from './itemhud.js';
 
 // 반드시 재질이 컴파일되기 전에 안개 셰이더를 교체한다.
 installAtmosphereFog();
@@ -77,6 +80,16 @@ scene.add(wind.points);
 const post = new Post(renderer, scene, camera);
 const hud = new HUD(sim, TEAMS);
 
+// --- 아이템전: 산타가 정해진 시간마다 선물을 떨어뜨린다(?items=0 끔, ?items=1 켬; 없으면 저장된 방 설정)
+const items = new Items(sim, { on: params.get('items') !== '0', auto: DEMO });
+const fx = new ItemFX(scene, sim, items, director);
+const itemHud = new ItemHUD(sim, items, hud);
+items.listen((ev) => { fx.on(ev); itemHud.on(ev); });
+fx.onSanta = () => audio.sleighBells();
+fx.onLand = () => audio.giftPop();
+fx.onUse = (it) => audio.itemUse(it);
+fx.onImpact = (res) => audio.hitSfx(res);
+
 // --- 교사 방(온라인): 학생이 들어오면 선수가 된다
 let room = null, lobby = null;
 if (!DEMO) {
@@ -85,8 +98,22 @@ if (!DEMO) {
   room = new Room(sim, {
     onRoster: () => { runners.setColors(sim.players); hud.rebuild(); lobby.render(); },
     onNet: (on) => lobby.net(on),
+    items,
   });
+  // 주소에 ?items=0/1 을 직접 쓰면 저장된 방 설정보다 우선한다
+  if (params.has('items')) items.setOn(params.get('items') !== '0');
   lobby.attach(room);
+  // 폰에 순간 소식 전하기: 산타 등장, 맞음/막음/튕김
+  items.listen((ev) => {
+    if (ev.type === 'santa') room.sendEvent(EV.santa, 0, []);
+    else if (ev.type === 'use') {
+      for (const k of [RES.hit, RES.shield, RES.star]) {
+        const ids = ev.hits.filter((h) => h.res === k).map((h) => h.id);
+        if (ids.length) room.sendEvent(k === RES.hit ? EV.hit : k === RES.shield ? EV.shield : EV.star, ev.item, ids);
+      }
+    }
+  });
+  itemHud.render();
   if (sim.state === 'finish') hud.renderPodium();
   // 경기 중 새로고침: 시작 화면을 건너뛰고, 첫 클릭·키 입력 때 소리를 켠다
   if (sim.state !== 'intro') {
@@ -110,6 +137,7 @@ function resize() {
   camera.updateProjectionMatrix();
   wind.uniforms.uScale.value = (h * pr) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   dust.mat.uniforms.uScale && (dust.mat.uniforms.uScale.value = wind.uniforms.uScale.value);
+  fx.setScale(wind.uniforms.uScale.value);
 }
 addEventListener('resize', resize);
 resize();
@@ -151,6 +179,13 @@ hud.onReset = resetRace;
 hud.onMute = () => audio.toggleMute();
 hud.onEnter = () => { audio.startAudio(); audio.setMusicState('intro'); };
 
+function toggleItems() {
+  if (sim.state === 'race') return; // 경기 중에는 바꾸지 않는다
+  if (room) room.setItems(!items.on); else items.setOn(!items.on);
+  itemHud.render();
+}
+itemHud.onToggle = toggleItems;
+
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
@@ -158,6 +193,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r') resetRace();
   else if (k === 'a') { director.auto = true; }
   else if (k === 'm') hud.setMuted(audio.toggleMute());
+  else if (k === 'i') toggleItems();
   else if (k === 'h') hud.toggle();
   else if (/^[1-9]$/.test(k) && SHOT_KEYS[+k - 1]) director.manual(SHOT_KEYS[+k - 1]);
 });
@@ -177,10 +213,13 @@ function frame(now = performance.now()) {
   }
 
   sim.update(dt);
+  items.update();
   room?.update();
   lobby?.update(dt);
   runners.update(sim.players, time, camera.position);
   director.update(dt, time);
+  fx.update(dt, time);
+  itemHud.update(dt);
 
   // 상태 전환 효과음과 음악
   if (sim.state === 'countdown' && sim.countdown !== lastCount) {
@@ -230,4 +269,4 @@ function frame(now = performance.now()) {
 }
 frame();
 
-window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, room, lobby, get fps() { return fps; }, get quality() { return quality; } };
+window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, room, lobby, items, fx, get fps() { return fps; }, get quality() { return quality; } };
