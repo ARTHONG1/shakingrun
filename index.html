@@ -201,7 +201,7 @@
 
 <div id="hud" hidden>
   <div id="top" class="glass">
-    <div id="title"><svg class="pi" role="img" aria-label="애플파이"><use href="#eduplay"/></svg>흔들흔들 쉐이킹런</div>
+    <div id="title">흔들흔들 쉐이킹런</div>
     <div id="timer">60</div>
     <div id="timerTrack"><div id="timerBar"></div></div>
     <div id="stateLabel"></div>
@@ -237,7 +237,7 @@
   <div id="roomBadge" class="glass"></div>
   <div id="lobby" class="glass" hidden>
     <div class="lbL">
-      <button id="lbPi" aria-haspopup="dialog" aria-controls="resources"><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이 자료실</button>
+      <button id="lbGuide" aria-haspopup="dialog" aria-controls="resources"><svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg>수업 안내</button>
       <canvas id="lbQr"></canvas><button id="lbUrl" title="학생 초대 링크 복사"></button></div>
     <div class="lbR">
       <h2><span id="lbName"></span>방 번호</h2>
@@ -254,9 +254,9 @@
 <aside id="collision" role="alert" hidden>다른 교실에서도 이 번호를 쓰고 있어요. <button id="changeCode">새 번호로 바꾸기</button></aside>
 <main id="gate">
   <div class="home">
-    <div class="piBrand"><svg class="pi" role="img" aria-label="EDUPLAY PI"><use href="#eduplay"/></svg>
-      <div>애플파이 놀이교육연구회<small>CHRISTMAS SNOW RACE</small></div>
-    </div>
+    <button id="piBrand" type="button" aria-haspopup="dialog" aria-controls="piMenu">
+      <svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이 놀이교육연구회
+    </button>
     <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
     <p class="tagline">휴대폰을 흔들어 달리는 우리 반 설원 레이스</p>
     <section class="welcome" aria-label="게임 시작">
@@ -267,7 +267,6 @@
         <a href="s.html?join=1" id="joinRoom">학생 참가하기</a>
       </form>
       <button class="primary" id="demoRun" hidden>시범 경기 시작 →</button>
-      <button id="openResources" aria-haspopup="dialog" aria-controls="resources"><svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg>유용한 자료</button>
       <div id="homeStatus" role="status"></div>
       <ol class="how">
         <li><svg viewBox="0 0 32 32"><path d="M3 11V3h8m10 0h8v8M3 21v8h8m10 0h8v-8M9 9h5v5H9zm9 0h5v5h-5zM9 18h5v5H9zm9 0h2v3h3v2"/></svg>QR로 입장</li>
@@ -275,7 +274,6 @@
         <li><svg viewBox="0 0 32 32"><path d="M4 12h24v5H4zM6 17v11h20V17M16 12v16m0-16C2 13 6-4 16 12c10-16 14 1 0 0Z"/></svg>선물 눌러 쓰기</li>
       </ol>
     </section>
-    <nav id="piLinks" aria-label="애플파이 바로가기"></nav>
     <details id="mixPanel">
       <summary>♫ 캐럴 듣기</summary>
       <div class="glass">
@@ -289,15 +287,26 @@
   </div>
 </main>
 
-<dialog id="resources" aria-labelledby="resourceTitle">
-  <header><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>
-    <div><small>애플파이 놀이교육연구회</small><h2 id="resourceTitle">유용한 자료</h2></div>
+<dialog class="sheet" id="piMenu" aria-labelledby="piTitle">
+  <header>
+    <h2 id="piTitle">애플파이 놀이교육연구회</h2>
     <form method="dialog"><button aria-label="닫기" autofocus>×</button></form>
   </header>
   <a href="https://www.instagram.com/eduplay_pi/" target="_blank" rel="noopener noreferrer">
-    <svg class="piIcon" aria-hidden="true"><use href="#piInsta"/></svg><span>애플파이 인스타그램<small>새 놀이와 수업 소식 받아보기</small></span></a>
+    <svg class="piIcon" aria-hidden="true"><use href="#piInsta"/></svg>애플파이 인스타그램</a>
   <a href="https://eduplaypi.notion.site/?v=173ea775143b8175a7d0000c49e5b9c3" target="_blank" rel="noopener noreferrer">
-    <svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg><span>애플파이 노션<small>놀이 소개와 활동 자료 모아보기</small></span></a>
+    <svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg>애플파이 노션</a>
+  <details>
+    <summary><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이 로고</summary>
+    <svg class="pi preview" role="img" aria-label="애플파이 EDUPLAY PI"><use href="#eduplay"/></svg>
+  </details>
+</dialog>
+
+<dialog class="sheet" id="resources" aria-labelledby="resourceTitle">
+  <header>
+    <h2 id="resourceTitle">수업 안내</h2>
+    <form method="dialog"><button aria-label="닫기" autofocus>×</button></form>
+  </header>
   <a href="https://classddok.com/" target="_blank" rel="noopener noreferrer">
     <svg class="piIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M7 21H17M9 8L15 11L9 14Z"/></svg><span>클래스똑딱<small>수업에 쓸 프로그램과 자료 찾기</small></span></a>
   <details><summary>쉐이킹런 수업 안내</summary>

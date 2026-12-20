@@ -4,14 +4,9 @@ import { reserve } from './net/reserve.js';
 import { cleanRoom } from './net/proto.js';
 
 const $ = id => document.getElementById(id);
-function setupResources() {
-  const dialog = $('resources');
-  for (const link of dialog.querySelectorAll('a:nth-of-type(-n+2)')) {
-    const shortcut = link.cloneNode(true);
-    shortcut.querySelector('small').remove();
-    $('piLinks').append(shortcut);
-  }
-  $('openResources').onclick = $('lbPi').onclick = () => {
+function setupDialog(button) {
+  const dialog = $(button.getAttribute('aria-controls'));
+  button.onclick = () => {
     dialog.showModal();
     dialog.scrollTop = 0;
   };
@@ -26,7 +21,8 @@ function setupResources() {
 }
 
 export function home({ demo, params, open, audio }) {
-  setupResources();
+  setupDialog($('piBrand'));
+  setupDialog($('lbGuide'));
   const form = $('createForm'), resume = $('resumeRoom'), status = $('homeStatus');
   if (demo) {
     form.hidden = true;
@@ -76,7 +72,7 @@ export function home({ demo, params, open, audio }) {
   async function start(previous) {
     if (busy) return;
     busy = true;
-    $('openResources').disabled = true;
+    $('piBrand').disabled = true;
     audio();
     for (const el of form.elements) el.disabled = true;
     try {
@@ -85,7 +81,7 @@ export function home({ demo, params, open, audio }) {
     } catch (error) {
       status.textContent = error.message;
       for (const el of form.elements) el.disabled = false;
-      $('openResources').disabled = false;
+      $('piBrand').disabled = false;
       busy = false;
     }
   }

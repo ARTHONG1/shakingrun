@@ -221,7 +221,7 @@ function toggleItems() {
 itemHud.onToggle = toggleItems;
 
 addEventListener('keydown', (e) => {
-  if (document.getElementById('resources').open || (e.key === ' ' && e.target.id === 'lbPi')) return;
+  if (document.getElementById('resources').open || (e.key === ' ' && e.target.id === 'lbGuide')) return;
   if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button,summary')) || (e.key === ' ' && panel.contains(e.target))) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
