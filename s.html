@@ -2,36 +2,54 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0b1230" />
 <link rel="icon" href="data:," />
-<title>흔들흔들 달리기</title>
+<title>흔들흔들 쉐이킹런</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; color: #f6f8ff; font-family: "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
-    background: linear-gradient(180deg, #0a1238 0%, #33468a 55%, #f2a7a8 100%); overflow: hidden; touch-action: manipulation; }
+  html { background: #101e47; }
+  body { margin: 0; color: #f6f8ff; font-family: "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    background: radial-gradient(ellipse at 50% 100%, #f3abb4, transparent 56%), linear-gradient(#0b173b,#35548b 70%,#ffbca6);
+    isolation: isolate; touch-action: manipulation; word-break: keep-all; overflow-wrap: anywhere; }
   body::after { content: ''; position: fixed; left: -10%; right: -10%; bottom: -12vmin; height: 34vmin; border-radius: 50% 50% 0 0;
     background: linear-gradient(#f4f7ff, #b9c7e6); box-shadow: 0 -6px 40px rgba(255,255,255,.35); z-index: -1; }
   body::before { content: ''; position: fixed; inset: -100px 0 0; z-index: -1; pointer-events: none; opacity: .85;
     background-image: radial-gradient(2px 2px at 20px 30px, #fff, transparent), radial-gradient(3px 3px at 90px 70px, #fff, transparent),
       radial-gradient(2px 2px at 160px 20px, #fff, transparent), radial-gradient(3px 3px at 50px 120px, #fff, transparent);
     background-size: 200px 150px; animation: snow 9s linear infinite; }
-  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 14px; text-align: center; }
-  section { display: none; width: 100%; max-width: 380px; flex-direction: column; gap: 14px; align-items: stretch; }
+  main { min-height: 100vh; min-height: 100dvh; display: flex; justify-content: center; align-items: center;
+    padding: max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); text-align: center; }
+  section { display: none; width: min(100%,380px); min-width: 0; flex-direction: column; gap: 16px; }
   section.on { display: flex; }
-  h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.02em; }
-  .sub { opacity: .8; font-size: 14px; }
-  input, button { font: inherit; border: 0; border-radius: 16px; padding: 16px; font-size: 20px; font-weight: 800; }
-  input { background: rgba(255,255,255,.94); color: #0b1230; text-align: center; }
-  button { background: #d4213d; color: #fff; box-shadow: 0 6px 0 #7d1022; }
-  button:active { transform: translateY(3px); box-shadow: 0 3px 0 #7d1022; }
-  .glass { background: rgba(10,18,50,.4); border-radius: 20px; padding: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  #dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: #ffc34d; margin-right: 6px; }
+  .eyebrow { font-size: 11px; color: #ffe4a3; font-weight: 900; letter-spacing: .2em; }
+  h1 { margin: 0 0 12px; font-size: clamp(29px,9vw,40px); line-height: 1.18; font-weight: 1000; letter-spacing: -.065em;
+    transform: rotate(-3deg) skew(-6deg); text-shadow: 0 3px #6998d1, 0 5px #224979, 0 8px 16px #031334aa; }
+  h1 strong { font-weight: inherit; color: #fff3df; text-shadow: 0 3px #f34e59, 0 5px #af153c, 0 8px 16px #20062aaa; }
+  .glass { position: relative; flex-direction: column; gap: 14px; padding: 24px 20px; border: 1px solid #dcedff66;
+    background: linear-gradient(145deg,#1a3054f5,#0b1d3fe8); border-radius: 26px; box-shadow: 0 12px 30px #06153755, inset 0 1px #fff4; }
+  form { display: flex; }
+  form::before { content: ''; position: absolute; top: -3px; left: 12%; right: 12%; height: 6px; border-radius: 5px; background: repeating-linear-gradient(-46deg,#fff 0 8px,#e83254 8px 16px); }
+  label { text-align: left; font-size: 15px; font-weight: 800; }
+  label small { color: #bad3f6; font-weight: 500; }
+  input, button { font: inherit; border: 0; border-radius: 15px; padding: 14px; font-size: 20px; font-weight: 800; min-width: 0; }
+  input { display: block; width: 100%; margin-top: 6px; background: #f5faff; color: #0b1230; text-align: center; }
+  input::placeholder { color: #5c6d86; font-size: 17px; font-weight: 500; }
+  #iRoom:not(:placeholder-shown) { letter-spacing: .2em; }
+  button { background: linear-gradient(#ff5263,#d5183f); color: white; box-shadow: 0 5px #940f37; cursor: pointer; }
+  button:active { transform: translateY(3px); box-shadow: 0 2px #940f37; }
+  :focus-visible { outline: 3px solid #ffda76; outline-offset: 3px; }
+  .tip { font-size: 13px; line-height: 1.6; color: #dce9ff; margin: 2px 0 0; }
+  #teacher { align-self: center; color: #fff; background: #14294bde; padding: 12px 16px; font-size: 13px; border-radius: 99px; text-decoration: none; }
+  #dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ffc34d; }
   #dot.ok { background: #4ee08a; }
-  #net { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; font-size: 13px; opacity: .85; }
+  #net { display: flex; gap: 8px; align-items: center; font-size: 14px; text-align: left; color: #dce9ff; }
+  #bLeave { flex: none; margin-left: auto; font-size: 13px; border: 1px solid #dce9ff70; background: #ffffff12; padding: 12px; box-shadow: none; }
+  #player { display: flex; align-items: center; justify-content: center; gap: 10px; border-top: 1px solid #ffffff2e; padding-top: 14px; }
   #me { font-size: 22px; font-weight: 900; }
-  #team { display: inline-block; padding: 4px 12px; border-radius: 99px; font-weight: 800; margin-top: 6px; }
-  #big { font-size: 110px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 6px 30px rgba(255,80,100,.6); }
+  #team { color: #101222; padding: 4px 12px; border-radius: 99px; font-weight: 800; flex: none; }
+  #team:empty, .warn:empty, #fx:empty, #rank:empty { display: none; }
+  #big { font-size: clamp(66px,13vh,110px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 6px 30px rgba(255,80,100,.6); }
   #msg { font-size: 22px; font-weight: 800; min-height: 1.4em; }
   #rank { font-size: 18px; font-weight: 800; }
   #bar { height: 10px; background: rgba(255,255,255,.2); border-radius: 10px; overflow: hidden; }
@@ -55,7 +73,7 @@
   #fx span { padding: 4px 10px; border-radius: 99px; font-size: 14px; font-weight: 800; background: rgba(255,255,255,.18); }
   #fx .slow { background: #7cc8ff; color: #0b1230; } #fx .boost { background: #ff5a3c; } #fx .star { background: #ffd36b; color: #3a2400; } #fx .shield { background: #ff7fb0; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -20px) scale(.7); opacity: 0; pointer-events: none; transition: .35s cubic-bezier(.2,1.5,.3,1);
-    padding: 14px 24px; border-radius: 22px; font-size: 26px; font-weight: 900; white-space: nowrap; background: rgba(10,18,50,.85); border: 3px solid #fff; z-index: 3; }
+    padding: 14px 24px; border-radius: 22px; font-size: clamp(18px,5vw,26px); font-weight: 900; width: max-content; max-width: 92vw; text-align: center; background: rgba(10,18,50,.85); border: 3px solid #fff; z-index: 3; }
   #toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
   body.slow::after { background: linear-gradient(#e6f6ff, #9fd8ff); }
   body.slow #big { color: #bfe8ff; text-shadow: 0 0 30px #7cc8ff; }
@@ -65,23 +83,41 @@
   @keyframes frost { 0%, 100% { box-shadow: inset 0 0 0 0 #bfe8ff; } 30% { box-shadow: inset 0 0 120px 40px #bfe8ff; } }
   @keyframes bump { 50% { transform: scale(1.08); } }
   @keyframes snow { to { transform: translateY(150px); } }
+  @media (max-height: 700px), (max-width: 350px) {
+    section { gap: 12px; }
+    .glass { padding: 16px 14px; gap: 10px; }
+    #msg { font-size: 18px; }
+    #player { padding-top: 8px; }
+    #bItem { padding: 9px; }
+    #bItem .e { font-size: 42px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, body::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<div id="net"><span id="dot"></span><span id="netT">연결 준비</span></div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <main>
   <section id="vJoin" class="on">
-    <h1>흔들흔들 달리기</h1>
-    <div class="sub">선생님 화면의 방 번호와 내 이름(또는 번호)을 적어요</div>
-    <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리" autocomplete="off" />
-    <input id="iName" maxlength="8" placeholder="이름 또는 번호" autocomplete="off" />
-    <button id="bJoin">입장하기</button>
-    <div class="warn" id="jWarn"></div>
+    <div class="eyebrow">✦　CHRISTMAS SNOW RACE　✦</div>
+    <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
+    <form class="glass" autocomplete="off">
+      <label for="iRoom">방 번호 <small>· 선생님 화면의 숫자 4자리</small>
+        <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리" enterkeyhint="next" />
+      </label>
+      <label for="iName">별명 또는 번호 <small>· 실명은 쓰지 마세요</small>
+        <input id="iName" maxlength="8" placeholder="별명 또는 번호" enterkeyhint="go" />
+      </label>
+      <div class="warn" id="jWarn" role="alert"></div>
+      <button id="bJoin" type="submit">입장하기</button>
+      <p class="tip">휴대폰을 두 손으로 꼭 잡고<br />제자리에서 가볍게 흔들어요.</p>
+    </form>
+    <a id="teacher" href="./?teacher=1">선생님 화면으로 →</a>
   </section>
-  <section id="vPlay">
-    <div class="glass"><div id="me"></div><div id="team"></div></div>
-    <div id="msg">선생님이 출발하기를 기다려요</div>
+  <section id="vPlay" class="glass">
+    <div id="net"><span id="dot"></span><span id="netT" role="status">연결 준비</span><button id="bLeave">방 바꾸기</button></div>
+    <div id="netHelp" class="warn" role="status"></div>
+    <div id="player"><div id="me"></div><div id="team"></div></div>
+    <div id="msg">입장하는 중…</div>
     <div id="big">0</div>
     <div id="rank"></div>
     <div id="bar"><i></i></div>

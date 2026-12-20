@@ -22,38 +22,44 @@ export const isRelay = (url) => !PUBLIC.includes(url);
 export const relayHttp = (url) => url.replace(/^ws/, 'http').replace(/\/mqtt$/, '');
 
 const te = new TextEncoder(), td = new TextDecoder();
-export const cleanName = (s) => [...String(s).replace(/[\u0000-\u001f<>&"'`\\]/g, '').trim()].slice(0, 8).join('');
+const cleanNameLong = s => String(s ?? "").replace(/[\u0000-\u001f<>&"'`\\]/g, '').trim();
+export const cleanName = s => [...cleanNameLong(s)].slice(0, 8).join('');
 
-export function hello(id, team, name) {
-  const n = te.encode(cleanName(name)).slice(0, 24);
+// 방 번호가 같아도 다른 교실의 점수·아이템은 받지 않는다. tag는 인증 수단은 아니다.
+const tagged = (b, tag) => tag == null ? b : new Uint8Array([0x80 | b[0], tag & 255, tag >> 8, ...b.subarray(1)]);
+export const cleanRoom = s => [...cleanNameLong(s)].slice(0, 16).join('');
+export function label(tag, name) { return new Uint8Array([14, tag & 255, tag >> 8, ...te.encode(cleanRoom(name))]); }
+export function claim(tag) { return new Uint8Array([16, tag & 255, tag >> 8, 0]); }
+export function hello(id, team, name, tag) {
+  const n = te.encode(cleanName(name));
   const b = new Uint8Array(7 + n.length), v = new DataView(b.buffer);
   b[0] = 1; v.setUint32(1, id, true); b[5] = team; b[6] = n.length; b.set(n, 7);
-  return b;
+  return tagged(b, tag);
 }
-export function steps(id, round, raw) {
+export function steps(id, round, raw, tag) {
   const b = new Uint8Array(8), v = new DataView(b.buffer);
   b[0] = 2; v.setUint32(1, id, true); b[5] = round; v.setUint16(6, Math.min(65535, raw), true);
-  return b;
+  return tagged(b, tag);
 }
-export function bye(id) { const b = new Uint8Array(5); b[0] = 3; new DataView(b.buffer).setUint32(1, id, true); return b; }
-export function use(id, round, item) { const b = new Uint8Array(7); b[0] = 4; new DataView(b.buffer).setUint32(1, id, true); b[5] = round; b[6] = item; return b; }
+export function bye(id, tag) { const b = new Uint8Array(5); b[0] = 3; new DataView(b.buffer).setUint32(1, id, true); return tagged(b, tag); }
+export function use(id, round, item, tag) { const b = new Uint8Array(7); b[0] = 4; new DataView(b.buffer).setUint32(1, id, true); b[5] = round; b[6] = item; return tagged(b, tag); }
 
 /** 아이템 상태: 들고 있는 아이템과 걸린 효과(비트: 1 썰매, 2 느림, 4 방패, 8 별) */
-export function items(round, on, list) {
+export function items(round, on, list, tag) {
   const n = Math.min(list.length, MAX_PLAYERS);
   const b = new Uint8Array(4 + n * 6), v = new DataView(b.buffer);
   b[0] = 12; b[1] = round; b[2] = on ? 1 : 0; b[3] = n;
   for (let i = 0; i < n; i++) { const o = 4 + i * 6; v.setUint32(o, list[i].id, true); b[o + 4] = list[i].item; b[o + 5] = list[i].flags; }
-  return b;
+  return tagged(b, tag);
 }
 /** 순간 소식. kind: 1 산타 등장, 2 맞음, 3 방패로 막음, 4 별로 튕김 */
 export const EV = { santa: 1, hit: 2, shield: 3, star: 4 };
-export function event(round, kind, item, ids = []) {
+export function event(round, kind, item, ids = [], tag) {
   const n = Math.min(ids.length, MAX_PLAYERS);
   const b = new Uint8Array(5 + n * 4), v = new DataView(b.buffer);
   b[0] = 13; b[1] = round; b[2] = kind; b[3] = item; b[4] = n;
   for (let i = 0; i < n; i++) v.setUint32(5 + i * 4, ids[i], true);
-  return b;
+  return tagged(b, tag);
 }
 
 export function state(round, st, tleft, teams, tag, list) {
@@ -66,30 +72,38 @@ export function state(round, st, tleft, teams, tag, list) {
   }
   return b;
 }
-export function kick(id, why = 0) { const b = new Uint8Array(6); b[0] = 11; new DataView(b.buffer).setUint32(1, id, true); b[5] = why; return b; }
+export function kick(id, why = 0, tag) { const b = new Uint8Array(6); b[0] = 11; new DataView(b.buffer).setUint32(1, id, true); b[5] = why; return tagged(b, tag); }
 
 /** 어떤 메시지든 객체로. 형식이 틀리면 null */
 export function decode(b) {
   if (!b || b.length < 4) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.length), t = b[0];
-  if (t === 12 && b.length === 4 + b[3] * 6) {
+  if (t & 128) {
+    const type = t & 127;
+    if (![1,2,3,4,11,12,13].includes(type) || b.length > 6 + MAX_PLAYERS * 6) return null;
+    const msg = decode(new Uint8Array([type, ...b.subarray(3)]));
+    return msg && { ...msg, tag: v.getUint16(1, true) };
+  }
+  if (t === 16 && b.length === 4) return { t, tag: v.getUint16(1, true) };
+  if (t === 14 && b.length <= 67) return { t, tag: v.getUint16(1, true), name: cleanRoom(td.decode(b.subarray(3))) };
+  if (t === 12 && b[2] <= 1 && b[3] <= MAX_PLAYERS && b.length === 4 + b[3] * 6) {
     const list = [];
-    for (let i = 0; i < b[3]; i++) { const o = 4 + i * 6; list.push({ id: v.getUint32(o, true), item: b[o + 4], flags: b[o + 5] }); }
+    for (let i = 0; i < b[3]; i++) { const o = 4 + i * 6; if (b[o + 4] > 6 || b[o + 5] > 15) return null; list.push({ id: v.getUint32(o, true), item: b[o + 4], flags: b[o + 5] }); }
     return { t, round: b[1], on: !!b[2], list };
   }
   if (b.length < 5) return null;
-  if (t === 4 && b.length === 7) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
-  if (t === 13 && b.length === 5 + b[4] * 4) {
+  if (t === 4 && b.length === 7 && b[6] >= 1 && b[6] <= 6) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
+  if (t === 13 && b[2] >= 1 && b[2] <= 4 && b[3] <= 6 && b[4] <= MAX_PLAYERS && b.length === 5 + b[4] * 4) {
     const ids = [];
     for (let i = 0; i < b[4]; i++) ids.push(v.getUint32(5 + i * 4, true));
     return { t, round: b[1], kind: b[2], item: b[3], ids };
   }
-  if (t === 1 && b.length >= 7 && b.length === 7 + b[6]) return { t, id: v.getUint32(1, true), team: b[5], name: cleanName(td.decode(b.subarray(7))) };
+  if (t === 1 && b[5] < 8 && b[6] <= 32 && b.length > 7 && b.length === 7 + b[6]) return { t, id: v.getUint32(1, true), team: b[5], name: cleanName(td.decode(b.subarray(7))) };
   if (t === 2 && b.length === 8) return { t, id: v.getUint32(1, true), round: b[5], raw: v.getUint16(6, true) };
   if (t === 3 && b.length === 5) return { t, id: v.getUint32(1, true) };
-  if (t === 10 && b.length >= 9 && b.length === 9 + b[8] * 8) {
+  if (t === 10 && b[2] <= 3 && b[5] >= 1 && b[5] <= 8 && b[8] <= MAX_PLAYERS && b.length >= 9 && b.length === 9 + b[8] * 8) {
     const list = [];
-    for (let i = 0; i < b[8]; i++) { const o = 9 + i * 8; list.push({ id: v.getUint32(o, true), rank: b[o + 4], team: b[o + 5], raw: v.getUint16(o + 6, true) }); }
+    for (let i = 0; i < b[8]; i++) { const o = 9 + i * 8; if (!b[o + 4] || b[o + 4] > b[8] || b[o + 5] >= b[5]) return null; list.push({ id: v.getUint32(o, true), rank: b[o + 4], team: b[o + 5], raw: v.getUint16(o + 6, true) }); }
     return { t, round: b[1], st: b[2], tleft: v.getUint16(3, true) / 10, teams: b[5], tag: v.getUint16(6, true), list };
   }
   if (t === 11 && b.length === 6) return { t, id: v.getUint32(1, true), why: b[5] };

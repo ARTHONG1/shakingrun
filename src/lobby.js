@@ -17,14 +17,23 @@ export class Lobby {
   attach(room) {
     this.room = room;
     $('lbCode').textContent = room.code;
-    this.badge.textContent = '방 ' + room.code;
+    $('lbName').textContent = room.name ? room.name + ' · ' : '';
+    this.badge.textContent = [room.name, '방 ' + room.code].filter(Boolean).join(' · ');
     const url = room.studentUrl;
-    $('lbUrl').textContent = url.replace(/^https?:\/\//, '');
+    const copy = $('lbUrl');
+    copy.textContent = '초대 링크 복사';
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); copy.textContent = '링크 복사 완료'; }
+      catch { prompt('초대 링크를 복사하세요', url); }
+      setTimeout(() => { copy.textContent = '초대 링크 복사'; }, 1800);
+    };
     drawQR($('lbQr'), url, 6);
     $('lbTeams').value = String(room.teams);
     $('lbTeams').onchange = (e) => room.setTeams(+e.target.value);
-    $('lbNew').onclick = () => confirm('새 방을 만들까요? 지금 학생들은 다시 들어와야 해요.') && room.newRoom();
-    $('lbFold').onclick = () => this.el.classList.toggle('fold');
+    $('lbNew').onclick = () => confirm('방을 종료하고 처음으로 돌아갈까요? 명단과 점수가 지워져요.') && room.newRoom();
+    $('lbFold').onclick = () => this.el.classList.add('fold');
+    $('lbQr').onclick = () => this.el.classList.remove('fold');
+    $('lbQr').title = '대기실 펼치기';
     this.list.onclick = (e) => {
       const b = e.target.closest('[data-id]'); if (!b) return;
       const id = +b.dataset.id;
@@ -53,7 +62,7 @@ export class Lobby {
     }
     this.list.replaceChildren(frag);
     $('lbCount').textContent = `${this.sim.players.length}명`;
-    $('lbHint').textContent = this.sim.players.length ? '이름을 누르면 팀이 바뀌어요 · 준비되면 ▶ 출발' : '학생 폰으로 QR을 찍거나 주소에 들어와 방 번호를 입력해요';
+    $('lbHint').textContent = this.sim.players.length ? '이름을 누르면 팀이 바뀌어요 · 준비되면 ▶ 출발' : 'QR을 찍거나 학생 참가하기에서 방 번호를 입력해요 · 별명이나 번호를 써 주세요';
     this.update(1);
   }
   update(dt) {

@@ -27,7 +27,6 @@ export class HUD {
     $('btnStart').onclick = () => this.onStart?.();
     $('btnReset').onclick = () => this.onReset?.();
     this.el.mute.onclick = () => this.setMuted(this.onMute?.());
-    this.el.gate.onclick = () => this.enter();
     this.el.shots.addEventListener('click', (e) => {
       const k = e.target.closest('button')?.dataset.shot;
       if (k) this.onShot?.(k);
@@ -64,7 +63,8 @@ export class HUD {
   enter() {
     if (this.entered) return;
     this.entered = true;
-    this.el.gate.classList.add('gone');
+    this.el.gate.hidden = true;
+    this.el.root.hidden = false;
     this.onEnter?.();
   }
   setMuted(m) { this.el.mute.textContent = m ? '🔇 소리 켜기' : '🔊 소리 끄기'; }

@@ -4,7 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="icon" href="data:," />
-<title>흔들흔들 달리기 · 크리스마스 설원</title>
+<title>흔들흔들 쉐이킹런</title>
+<script>
+  // 폰의 기본 진입점에서는 무거운 3D 장면을 만들지 않는다.
+  const paramsHome = new URLSearchParams(location.search);
+  if (matchMedia('(pointer: coarse) and (max-width: 700px)').matches && !['teacher','demo','room'].some(k => paramsHome.has(k))) {
+    location.replace('s.html?join=1');
+  }
+</script>
 <style>
   :root { --sun: #ff6b6b; --sun2: #d4213d; --ink: #f6f8ff; --glass: rgba(12, 20, 52, 0.42); --line: rgba(200, 220, 255, 0.24); --pine: #2fb36a; --gold: #ffd36b; }
   * { box-sizing: border-box; }
@@ -89,17 +96,6 @@
   .p2 .ped { height: 80px; background: linear-gradient(180deg, #f2f2f6, #b4b7c6); }
   .p3 .ped { height: 60px; background: linear-gradient(180deg, #ffd1a8, #c27a45); }
 
-  /* 시작 화면 */
-  #gate { position: fixed; inset: 0; display: grid; place-items: center; cursor: pointer; transition: opacity .8s; z-index: 5;
-    background: radial-gradient(ellipse at 50% 60%, rgba(10, 20, 60, .15), rgba(4, 8, 30, .72)); }
-  #gate.gone { opacity: 0; pointer-events: none; }
-  #gate .card { text-align: center; padding: 34px 54px; }
-  #gate h1 { margin: 0; font-size: 64px; font-weight: 900; letter-spacing: -.02em;
-    background: linear-gradient(180deg, #fff, #ffd9d9 45%, #ff4a5c); -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 6px 24px rgba(255, 70, 90, .5)); }
-  #gate .sub { margin-top: 8px; font-size: 15px; letter-spacing: .4em; opacity: .8; }
-  #gate .cta { margin-top: 28px; font-size: 16px; font-weight: 700; animation: pulse 1.2s infinite alternate; }
-  #gate .keys { margin-top: 18px; font-size: 12px; opacity: .55; line-height: 1.8; }
   kbd { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.14); font-family: inherit; }
 
   #hud[data-state="finish"] #left { opacity: .5; }
@@ -168,9 +164,9 @@
 <body>
 <canvas id="scene"></canvas>
 
-<div id="hud">
+<div id="hud" hidden>
   <div id="top" class="glass">
-    <div id="title">흔들흔들 달리기 · 크리스마스 설원</div>
+    <div id="title">흔들흔들 쉐이킹런</div>
     <div id="timer">60</div>
     <div id="timerTrack"><div id="timerBar"></div></div>
     <div id="stateLabel"></div>
@@ -205,27 +201,43 @@
   <div id="stats"></div>
   <div id="roomBadge" class="glass"></div>
   <div id="lobby" class="glass" hidden>
-    <div class="lbL"><canvas id="lbQr"></canvas><div id="lbUrl"></div></div>
+    <div class="lbL"><canvas id="lbQr"></canvas><button id="lbUrl" title="학생 초대 링크 복사"></button></div>
     <div class="lbR">
-      <h2>방 번호</h2>
+      <h2><span id="lbName"></span>방 번호</h2>
       <div id="lbCode">----</div>
       <div class="lbBar"><span id="lbCount">0명</span><span id="lbNet" class="wait">연결 중…</span>
         <select id="lbTeams" title="팀 수"><option value="1">개인전</option><option value="2">2팀</option><option value="3">3팀</option><option value="4">4팀</option><option value="5">5팀</option><option value="6">6팀</option><option value="8">8팀</option></select>
-        <button id="lbNew">새 방</button><button id="lbFold">접기</button></div>
+        <button id="lbNew">방 종료</button><button id="lbFold">접기</button></div>
       <div id="lbList"></div>
       <div id="lbHint"></div>
     </div>
   </div>
 </div>
 
-<div id="gate">
-  <div class="card">
-    <h1>흔들흔들 달리기</h1>
-    <div class="sub">❄ CHRISTMAS SNOW RACE ❄</div>
-    <div class="cta">화면을 클릭하면 경기장이 열립니다</div>
-    <div class="keys"><kbd>Space</kbd> 출발 · <kbd>R</kbd> 다시 · <kbd>A</kbd> 자동 카메라 · <kbd>1</kbd>–<kbd>7</kbd> 카메라 · <kbd>M</kbd> 소리 · <kbd>I</kbd> 아이템전 · <kbd>H</kbd> 화면 정보 숨기기</div>
+<aside id="collision" role="alert" hidden>다른 교실에서도 이 번호를 쓰고 있어요. <button id="changeCode">새 번호로 바꾸기</button></aside>
+<main id="gate">
+  <div class="home">
+    <div class="eyebrow">✦　CHRISTMAS SNOW RACE　✦</div>
+    <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
+    <p class="tagline">휴대폰을 흔들어 달리는 우리 반 설원 레이스</p>
+    <section class="welcome" aria-label="게임 시작">
+      <form id="createForm">
+        <input id="roomName" aria-label="방 이름 (선택)" maxlength="16" autocomplete="off" placeholder="방 이름 (선택)  ·  예: 3학년 2반" />
+        <button id="createRoom" class="primary" type="submit" disabled>선생님 방 만들기 <span aria-hidden="true">→</span></button>
+        <button id="resumeRoom" type="button" hidden>이어하기</button>
+        <a href="s.html?join=1" id="joinRoom">학생 참가하기</a>
+      </form>
+      <button class="primary" id="demoRun" hidden>시범 경기 시작 →</button>
+      <div id="homeStatus" role="status"></div>
+      <ol class="how">
+        <li><svg viewBox="0 0 32 32"><path d="M3 11V3h8m10 0h8v8M3 21v8h8m10 0h8v-8M9 9h5v5H9zm9 0h5v5h-5zM9 18h5v5H9zm9 0h2v3h3v2"/></svg>QR로 입장</li>
+        <li><svg viewBox="0 0 32 32"><g class="phone"><rect x="9" y="3" rx="3" width="14" height="26"/><path d="M15 25h2M5 10q-3 6 0 12m22-12q3 6 0 12"/></g></svg>제자리에서 흔들기</li>
+        <li><svg viewBox="0 0 32 32"><path d="M4 12h24v5H4zM6 17v11h20V17M16 12v16m0-16C2 13 6-4 16 12c10-16 14 1 0 0Z"/></svg>선물 눌러 쓰기</li>
+      </ol>
+    </section>
+    <p class="safety">휴대폰은 두 손으로 꼭 잡고, 주변과 간격을 두세요.</p>
   </div>
-</div>
+</main>
 
 <script type="module" src="/src/main.js"></script>
 </body>

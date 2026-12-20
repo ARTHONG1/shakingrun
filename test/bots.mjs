@@ -16,6 +16,8 @@ for (let i = 0; i < N; i++) {
     urls, mode: 'one', staged: 2, stageDelay: 4000, subs: [P.topicDown(room)],
     onMsg: (t, buf) => {
       const m = P.decode(buf); if (!m || m.t !== 10) return;
+      b.tag ??= m.tag;
+      if (b.tag !== m.tag) return;
       if (m.round !== b.round) { b.round = m.round; b.raw = 0; b.sent = -1; }
       b.st = m.st; const me = m.list.find((p) => p.id === b.id); b.listed = !!me; b.rank = me?.rank || 0;
       if (b.st === 0) b.raw = 0;
@@ -28,11 +30,11 @@ let prev = performance.now();
 setInterval(() => {
   const now = performance.now(), dt = (now - prev) / 1000; prev = now;
   for (const b of bots) {
-    if (!b.link.online.length) continue;
-    if (now - b.helloAt > (b.listed ? 10000 : 1500)) { b.helloAt = now; b.link.publish(P.topicUp(room), P.hello(b.id, 0, b.name)); }
+    if (!b.link.online.length || b.tag == null) continue;
+    if (now - b.helloAt > (b.listed ? 10000 : 1500)) { b.helloAt = now; b.link.publish(P.topicUp(room), P.hello(b.id, 0, b.name, b.tag)); }
     if (b.st === 2 && b.round >= 0) { b.acc += b.hz * dt; while (b.acc >= 1) { b.acc--; b.raw++; } }
     if (b.round >= 0 && (b.st >= 2 || b.raw) && ((b.raw !== b.sent && now - b.sentAt >= 500) || now - b.sentAt > 3000)) {
-      if (b.link.publish(P.topicUp(room), P.steps(b.id, b.round, b.raw))) { b.sent = b.raw; b.sentAt = now; }
+      if (b.link.publish(P.topicUp(room), P.steps(b.id, b.round, b.raw, b.tag))) { b.sent = b.raw; b.sentAt = now; }
     }
   }
   if (now - lastLog > 2000) {
@@ -43,4 +45,4 @@ setInterval(() => {
   }
 }, 100);
 
-process.on('SIGINT', () => { for (const b of bots) { b.link.publish(P.topicUp(room), P.bye(b.id)); b.link.stop(); } setTimeout(() => process.exit(0), 300); });
+process.on('SIGINT', () => { for (const b of bots) { b.link.publish(P.topicUp(room), P.bye(b.id, b.tag)); b.link.stop(); } setTimeout(() => process.exit(0), 300); });

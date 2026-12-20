@@ -55,16 +55,21 @@ async (page) => {
   }, [n, gap]);
 
   try {
-    // 1) 교사 PC: 저장된 방을 지우고 새 방
+    // 1) 교사 PC: 새 브라우저 컨텍스트에서 첫 방문
     const tc = await browser.newContext({ viewport: { width: 1024, height: 768 } }); ctxs.push(tc);
     t = await tc.newPage(); t.on('pageerror', (e) => errors.push('교사: ' + e.message));
     await place(t, 1024, 768, TS, false, 0);
     await t.goto(BASE + '?v=' + Date.now());
-    await t.evaluate(() => localStorage.clear());
-    await t.goto(BASE + '?v=' + Date.now());
+    await t.waitForFunction(() => !!window.__game);
+    await t.locator('#createRoom:enabled').waitFor();
+    if (await t.evaluate(() => !!window.__game?.room || !!localStorage.getItem('sr_teacher'))) throw Error('홈에서 방이 자동 생성됨');
     await cap('교사 화면: 새 방 만들기');
-    await t.waitForFunction(() => window.__game?.room?.link?.online.length > 0, null, { timeout: 15000 });
-    await press(t.locator('#gate')); // 소리 켜기 안내 화면 닫기
+    await t.locator('#roomName').fill('설원 3반');
+    await press(t.locator('#createRoom'));
+    await t.waitForFunction(() => window.__game?.room?.link?.online.length > 0, null, { timeout: 15000 }).catch(async e => {
+      throw Error('방 생성: ' + (await t.locator('#homeStatus').textContent() || '상태 없음') + ' · ' + e.message);
+    });
+    await t.locator('#lbName').filter({hasText:'설원 3반'}).waitFor();
     const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
     const code = await t.evaluate(() => window.__game.room.code);
     const qrDrawn = await t.evaluate(() => { const c = document.getElementById('lbQr'); return !!c && c.width > 0; });
@@ -79,11 +84,15 @@ async (page) => {
         userAgent: `Mozilla/5.0 (${ph.ua}) AppleWebKit/605.1.15 Mobile Safari/604.1` }); ctxs.push(c);
       const p = await c.newPage(); p.on('pageerror', (e) => errors.push(ph.name + ': ' + e.message));
       await place(p, ph.w, ph.h, PS, true, left); left += Math.round(ph.w * PS) + 6;
-      await cap(`${ph.name}(${ph.w}×${ph.h}) QR 주소로 입장`);
-      await p.goto(studentUrl);
-      await p.getByPlaceholder('이름 또는 번호').pressSequentially(ph.name, { delay: 120 });
+      await cap(`${ph.name}(${ph.w}×${ph.h}) ${ph === phones[2] ? '방 번호로' : 'QR 주소로'} 입장`);
+      if (ph === phones[2]) {
+        await p.goto(studentUrl.split('?')[0]);
+        await p.locator('#iRoom').fill(code);
+      } else await p.goto(studentUrl);
+      await p.getByPlaceholder('별명 또는 번호').pressSequentially(ph.name, { delay: 120 });
       await press(p.getByRole('button', { name: '입장하기' }));
       await p.getByText('입장 완료').waitFor({ timeout: 20000 });
+      await p.getByText(/설원 3반/).first().waitFor({ timeout: 12000 });
       const fits = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
       if (!fits) throw Error(ph.name + ' 화면 가로 넘침');
       ps.push(p);

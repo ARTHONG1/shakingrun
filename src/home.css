@@ -1,0 +1,31 @@
+#gate { position:fixed; inset:0; overflow:auto; background:radial-gradient(ellipse at center,#0a17344f,#071230a8),linear-gradient(#10193752,transparent 72%,#05133566); }
+.home { min-height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:26px 12px; text-shadow:0 2px 8px #061535; }
+.eyebrow { font-size:clamp(10px,1.4vw,13px); letter-spacing:.22em; font-weight:900; color:#ffe4a3; }
+.home h1 { font-size:clamp(34px,7.7vw,98px); font-weight:1000; letter-spacing:-.067em; margin:10px 0 0; line-height:1.14; text-shadow:0 4px 0 #6998d1,0 6px 0 #224979,0 9px 20px #031334a6; transform:rotate(-3deg) skew(-6deg); }
+.home strong { color:#fff3df; font-weight:inherit; text-shadow:0 4px 0 #f34e59,0 7px 0 #af153c,0 9px 20px #20062ac7; }
+.tagline { font-size:clamp(14px,1.8vw,19px); font-weight:700; margin:22px 0 26px; letter-spacing:-.03em; }
+.welcome { position:relative; width:min(448px,100%); padding:30px 30px 22px; background:linear-gradient(145deg,#1a3054e8,#0b1d3fe0); border:1px solid #eaf8ff66; border-radius:26px; box-shadow:0 16px 55px #00102d80,inset 0 1px 0 #fff4; backdrop-filter:blur(16px); }
+.welcome::before { content:''; position:absolute; top:-3px; left:12%; right:12%; height:6px; border-radius:5px; background:repeating-linear-gradient(-46deg,#fff 0 8px,#e83254 8px 16px); }
+#createForm:not([hidden]) { display:grid; gap:11px; }
+.welcome :is(button,input,a),#collision button { width:100%; border:1px solid #c9dfff4d; border-radius:14px; font:inherit; font-weight:800; font-size:17px; background:#ffffff12; color:white; padding:13px; cursor:pointer; text-decoration:none; transition:transform .18s,background-color .18s; }
+.welcome input { background:#0418338c; padding:13px 16px; font-size:15px; font-weight:500; cursor:text; }
+.welcome input::placeholder { color:#c2d2e7; }
+.welcome .primary { padding:15px; font-size:21px; background:linear-gradient(#ff5966,#de1b44); box-shadow:inset 0 1px #fff3,0 4px 0 #940f37; margin-bottom:4px; }
+.welcome .primary span { float:right; }
+.welcome :is(button,a):hover { transform:translateY(-2px); filter:brightness(1.12); }
+.welcome :focus-visible { outline:3px solid #ffda76; outline-offset:2px; }
+.welcome button:disabled { opacity:.55; cursor:wait; }
+#resumeRoom { color:#ffdd9a; overflow-wrap:anywhere; }
+#homeStatus:not(:empty) { margin-top:15px; color:#ffdf9d; font-size:14px; }
+.how { margin:21px 0 0; border-top:1px solid #fff2; padding:18px 0 0; display:grid; grid-template-columns:1fr 1.4fr 1fr; list-style:none; font-size:clamp(11px,2.8vw,14px); font-weight:700; }
+.how svg { display:block; width:32px; margin:0 auto 8px; stroke:#96ecd8; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; overflow:visible; }
+.how li:nth-child(2) svg { stroke:#c0d7ff; }
+.how li:last-child svg { stroke:#ffd486; }
+@media (prefers-reduced-motion:no-preference) { .phone { transform-origin:center; animation:wobble 1.9s ease infinite; } }
+@keyframes wobble { 10%,30% {transform:rotate(13deg)} 20%,40% {transform:rotate(-13deg)} 50% {transform:none} }
+.safety { font-size:clamp(11px,2vw,13px); margin:19px 0 0; font-weight:600; }
+#collision { position:fixed; top:10px; left:50%; transform:translateX(-50%); padding:12px; background:#802740; border-radius:15px; text-align:center; }
+#collision button { width:auto; padding:8px; font-size:14px; }
+#lbUrl { background:#16294f; color:white; font:inherit; font-size:13px; border:1px solid #fff5; border-radius:8px; padding:6px 12px; cursor:pointer; opacity:1; }
+#lobby.fold #lbQr { cursor:pointer; }
+@media(max-width:480px),(max-height:660px) { .welcome { padding:20px 15px 14px; } .tagline {margin:16px 0} .home {padding:18px 10px} .home h1 {font-size:clamp(32px,7vw,56px)} .safety {margin-top:12px} }
