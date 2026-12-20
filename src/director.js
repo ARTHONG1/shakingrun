@@ -62,7 +62,8 @@ export class CameraDirector {
     out.set(0, 0, 0);
     let k = 0;
     for (let i = 0; i < Math.min(n, s.length); i++) { out.x += s[i].x; out.y += s[i].y; out.z += s[i].z; k++; }
-    return out.multiplyScalar(1 / Math.max(1, k));
+    if (!k) { const g = this.sim.ghost; return out.set(g.x, g.y, g.z); }
+    return out.multiplyScalar(1 / k);
   }
 
   autoDirect() {
@@ -93,7 +94,7 @@ export class CameraDirector {
     const { sim, _p, _t, _r, _tp, _tl, _c } = this;
     const T = this.shotTime;
     let follow = 3.0, lookFollow = 6.0, targetRoll = 0, fov = 50;
-    const leader = sim.sorted ? sim.sorted[0] : sim.players[0];
+    const leader = (sim.sorted && sim.sorted[0]) || sim.ghost;
     const track = sim.track;
 
     switch (this.shot) {
@@ -182,7 +183,7 @@ export class CameraDirector {
         break;
       }
       case 'winner': {
-        const w = sim.finalRanking ? sim.finalRanking[0] : leader;
+        const w = (sim.finalRanking && sim.finalRanking[0]) || leader;
         const a = T * 0.35;
         const R = lerp(14, 5.5, smoothstep(0, 4, T));
         _tp.set(w.x + Math.cos(a) * R, w.y + lerp(9, 2.2, smoothstep(0, 4, T)), w.z + Math.sin(a) * R);

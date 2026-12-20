@@ -7,6 +7,7 @@ export class HUD {
   constructor(sim, teams) {
     this.sim = sim;
     this.teams = teams.slice(0, sim.teamCount);
+    this.allTeams = teams;
     this.entered = false;
     this.onStart = this.onReset = this.onMute = this.onEnter = this.onShot = null;
     this.el = {
@@ -16,21 +17,9 @@ export class HUD {
       shots: $('shots'), mute: $('btnMute'),
     };
     // 순위표 행은 미리 만들어 두고 transform으로 자리만 옮긴다(부드러운 순위 변동).
-    this.rows = sim.players.map((p) => {
-      const r = document.createElement('div');
-      r.className = 'row';
-      r.innerHTML = `<span class="rk"></span><span class="dot" style="background:${p.color.getStyle()}"></span><span class="nm">${p.name}</span><span class="m"></span>`;
-      r._rk = r.children[0]; r._m = r.children[3];
-      this.el.board.appendChild(r);
-      return r;
-    });
-    this.teamEls = this.teams.map((t) => {
-      const d = document.createElement('div');
-      d.className = 'team';
-      d.innerHTML = `<div class="tl"><span class="dot" style="background:${t.color}"></span>${t.label}<b></b></div><div class="tb"><i style="background:${t.color}"></i></div>`;
-      this.el.teams.appendChild(d);
-      return { d, b: d.querySelector('b'), i: d.querySelector('i') };
-    });
+    this.rows = [];
+    this.teamEls = [];
+    this.rebuild();
     this._shotKey = '';
     this._count = null;
     this._state = '';
@@ -42,6 +31,33 @@ export class HUD {
     this.el.shots.addEventListener('click', (e) => {
       const k = e.target.closest('button')?.dataset.shot;
       if (k) this.onShot?.(k);
+    });
+  }
+
+  /** 명단·팀 수가 바뀌면 순위표와 팀표를 다시 만든다 */
+  rebuild(allTeams = this.allTeams) {
+    const s = this.sim;
+    this.allTeams = allTeams || this.teams;
+    this.teams = this.allTeams.slice(0, s.teamCount);
+    this.el.board.textContent = '';
+    this.el.teams.textContent = '';
+    this.rows = s.players.map((p) => {
+      const r = document.createElement('div');
+      r.className = 'row';
+      r.innerHTML = `<span class="rk"></span><span class="dot"></span><span class="nm"></span><span class="m"></span>`;
+      r.children[1].style.background = p.color.getStyle();
+      r.children[2].textContent = p.name; // 학생이 입력한 이름은 텍스트로만 넣는다
+      r._rk = r.children[0]; r._m = r.children[3];
+      this.el.board.appendChild(r);
+      return r;
+    });
+    this.rowOf = new Map(s.players.map((p, i) => [p, this.rows[i]]));
+    this.teamEls = this.teams.map((t) => {
+      const d = document.createElement('div');
+      d.className = 'team';
+      d.innerHTML = `<div class="tl"><span class="dot" style="background:${t.color}"></span>${t.label}<b></b></div><div class="tb"><i style="background:${t.color}"></i></div>`;
+      this.el.teams.appendChild(d);
+      return { d, b: d.querySelector('b'), i: d.querySelector('i') };
     });
   }
 
@@ -86,7 +102,8 @@ export class HUD {
     const list = s.sorted || s.players;
     const lead = list[0]?.dist || 0;
     for (let i = 0; i < list.length; i++) {
-      const p = list[i], r = this.rows[s.players.indexOf(p)];
+      const p = list[i], r = this.rowOf.get(p);
+      if (!r) continue;
       r.style.transform = `translateY(${i * 34}px)`;
       r.style.opacity = i < 8 ? 1 : 0;
       r.style.visibility = i < 9 ? 'visible' : 'hidden';
@@ -96,7 +113,7 @@ export class HUD {
     }
 
     // 팀 합계 (흔든 횟수 기준)
-    const sums = this.teams.map((t) => s.players.filter((p) => p.team === t.id).reduce((a, p) => a + p.steps, 0));
+    const sums = this.teams.map((t) => s.players.filter((p) => p.team === t.id).reduce((a, p) => a + Math.floor(p.localSteps), 0));
     const max = Math.max(1, ...sums);
     this.teamEls.forEach((e, k) => {
       e.b.textContent = (sums[k] * METERS_PER_STEP).toFixed(0) + 'm';
@@ -116,9 +133,13 @@ export class HUD {
   }
 
   showPodium() {
-    const r = this.sim.finalRanking;
-    const slot = (p, place) => p ? `<div class="pl p${place}"><div class="pn" style="--c:${p.color.getStyle()}">${p.name}</div><div class="pm">${(p.steps * METERS_PER_STEP).toFixed(0)}m · ${p.steps}회</div><div class="ped">${place}</div></div>` : '';
+    setTimeout(() => this.sim.state === 'finish' && this.renderPodium(), 2200);
+  }
+  renderPodium() {
+    const r = this.sim.finalRanking || [];
+    const esc = (s) => String(s).replace(/[<>&"']/g, '');
+    const slot = (p, place) => p ? `<div class="pl p${place}"><div class="pn" style="--c:${p.color.getStyle()}">${esc(p.name)}</div><div class="pm">${(Math.floor(p.localSteps) * METERS_PER_STEP).toFixed(0)}m · ${Math.floor(p.localSteps)}회</div><div class="ped">${place}</div></div>` : '';
     this.el.podium.innerHTML = `<h2>🏆 결과 발표</h2><div class="pods">${slot(r[1], 2)}${slot(r[0], 1)}${slot(r[2], 3)}</div><p>R 키로 다시 시작</p>`;
-    setTimeout(() => this.sim.state === 'finish' && this.el.podium.classList.add('show'), 2200);
+    this.el.podium.classList.add('show');
   }
 }

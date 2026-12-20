@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#2a1226" />
+<link rel="icon" href="data:," />
+<title>흔들흔들 달리기</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; color: #fff6ea; font-family: "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    background: linear-gradient(180deg, #3a1638 0%, #b4433f 55%, #f4a35a 100%); overflow: hidden; touch-action: manipulation; }
+  body::after { content: ''; position: fixed; left: 50%; bottom: -30vmin; width: 80vmin; height: 80vmin; transform: translateX(-50%);
+    border-radius: 50%; background: radial-gradient(#ffe3a0, #ff9a52 45%, transparent 70%); opacity: .5; z-index: -1; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 14px; text-align: center; }
+  section { display: none; width: 100%; max-width: 380px; flex-direction: column; gap: 14px; align-items: stretch; }
+  section.on { display: flex; }
+  h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.02em; }
+  .sub { opacity: .8; font-size: 14px; }
+  input, button { font: inherit; border: 0; border-radius: 16px; padding: 16px; font-size: 20px; font-weight: 800; }
+  input { background: rgba(255,255,255,.92); color: #2a1020; text-align: center; }
+  button { background: #fff3dc; color: #3a1638; box-shadow: 0 6px 0 rgba(60,10,30,.35); }
+  button:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(60,10,30,.35); }
+  .glass { background: rgba(30,10,30,.35); border-radius: 20px; padding: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  #dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: #ffc34d; margin-right: 6px; }
+  #dot.ok { background: #4ee08a; }
+  #net { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; font-size: 13px; opacity: .85; }
+  #me { font-size: 22px; font-weight: 900; }
+  #team { display: inline-block; padding: 4px 12px; border-radius: 99px; font-weight: 800; margin-top: 6px; }
+  #big { font-size: 110px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 6px 30px rgba(255,120,60,.6); }
+  #msg { font-size: 22px; font-weight: 800; min-height: 1.4em; }
+  #rank { font-size: 18px; font-weight: 800; }
+  #bar { height: 10px; background: rgba(255,255,255,.2); border-radius: 10px; overflow: hidden; }
+  #bar i { display: block; height: 100%; background: #fff3dc; transform-origin: left; transition: transform .3s; }
+  body.shake #big { animation: bump .12s; }
+  body.fever { background: linear-gradient(180deg, #5a0f3a, #ff3d6e 55%, #ffb02e); }
+  .warn { color: #ffe08a; font-size: 13px; }
+  @keyframes bump { 50% { transform: scale(1.08); } }
+</style>
+</head>
+<body>
+<div id="net"><span id="dot"></span><span id="netT">연결 준비</span></div>
+<main>
+  <section id="vJoin" class="on">
+    <h1>흔들흔들 달리기</h1>
+    <div class="sub">선생님 화면의 방 번호와 내 이름(또는 번호)을 적어요</div>
+    <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리" autocomplete="off" />
+    <input id="iName" maxlength="8" placeholder="이름 또는 번호" autocomplete="off" />
+    <button id="bJoin">입장하기</button>
+    <div class="warn" id="jWarn"></div>
+  </section>
+  <section id="vPlay">
+    <div class="glass"><div id="me"></div><div id="team"></div></div>
+    <div id="msg">선생님이 출발하기를 기다려요</div>
+    <div id="big">0</div>
+    <div id="rank"></div>
+    <div id="bar"><i></i></div>
+    <button id="bMotion" hidden>흔들기 센서 켜기</button>
+    <div class="warn" id="pWarn"></div>
+  </section>
+</main>
+<script type="module" src="/src/student.js"></script>
+</body>
+</html>

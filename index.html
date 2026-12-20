@@ -111,6 +111,36 @@
   @keyframes pulse { from { opacity: .65; } to { opacity: 1; } }
   @keyframes flash { 0% { background: rgba(255, 176, 103, .6); } 100% { background: var(--glass); } }
   @keyframes slide { to { background-position: -200% 0; } }
+
+  /* 교사 대기실 */
+  #lobby { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -46%); width: min(860px, 92vw); padding: 22px 26px;
+    display: grid; grid-template-columns: auto 1fr; gap: 22px; pointer-events: auto; transition: opacity .5s, transform .5s; z-index: 2; }
+  #lobby.away { opacity: 0; transform: translate(-50%, -40%); pointer-events: none; }
+  #lobby.fold { grid-template-columns: auto; width: auto; top: auto; bottom: 84px; left: 18px; transform: none; padding: 12px; }
+  #lobby.fold .lbR, #lobby.fold #lbUrl { display: none; }
+  #lobby.fold #lbQr { width: 120px; }
+  #lobby[hidden] { display: none; }
+  .lbL { text-align: center; }
+  #lbQr { width: 220px; image-rendering: pixelated; border-radius: 12px; display: block; }
+  #lbUrl { font-size: 12px; opacity: .8; margin-top: 8px; word-break: break-all; max-width: 220px; }
+  .lbR h2 { margin: 0; font-size: 15px; letter-spacing: .2em; opacity: .8; }
+  #lbCode { font-size: 76px; font-weight: 900; letter-spacing: .12em; line-height: 1.05; font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, #fff6d8, #ff9a52); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lbBar { display: flex; gap: 10px; align-items: center; font-size: 13px; margin: 6px 0 10px; flex-wrap: wrap; }
+  .lbBar select, .lbBar button { font: inherit; font-size: 13px; color: var(--ink); background: rgba(255,255,255,.1); border: 0; border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+  #lbNet.ok::before { content: '● '; color: #4ee08a; } #lbNet.wait::before { content: '● '; color: #ffc34d; }
+  #lbCount { font-weight: 900; font-size: 18px; }
+  #lbList { display: flex; flex-wrap: wrap; gap: 6px; max-height: 210px; overflow: auto; }
+  .chip { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-radius: 99px; font-weight: 700; font-size: 14px; cursor: pointer;
+    background: color-mix(in srgb, var(--c) 30%, transparent); border: 1px solid var(--c); user-select: none; animation: popin .35s; }
+  .chip.off { opacity: .4; }
+  .chip .x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.25); font-size: 12px; opacity: .6; }
+  .chip .x:hover { opacity: 1; }
+  #lbHint { font-size: 12px; opacity: .7; margin-top: 10px; }
+  #roomBadge { position: absolute; left: 18px; bottom: 22px; padding: 6px 12px; font-size: 14px; font-weight: 800; opacity: 0; transition: opacity .4s; }
+  #roomBadge.show { opacity: .9; }
+  #hud[data-state="intro"] #left, #hud[data-state="intro"] #right { opacity: 0; }
+  @keyframes popin { from { transform: scale(.6); opacity: 0; } }
 </style>
 </head>
 <body>
@@ -147,6 +177,19 @@
     <button id="btnMute">🔊 소리 끄기</button>
   </div>
   <div id="stats"></div>
+  <div id="roomBadge" class="glass"></div>
+  <div id="lobby" class="glass" hidden>
+    <div class="lbL"><canvas id="lbQr"></canvas><div id="lbUrl"></div></div>
+    <div class="lbR">
+      <h2>방 번호</h2>
+      <div id="lbCode">----</div>
+      <div class="lbBar"><span id="lbCount">0명</span><span id="lbNet" class="wait">연결 중…</span>
+        <select id="lbTeams" title="팀 수"><option value="1">개인전</option><option value="2">2팀</option><option value="3">3팀</option><option value="4">4팀</option><option value="5">5팀</option><option value="6">6팀</option><option value="8">8팀</option></select>
+        <button id="lbNew">새 방</button><button id="lbFold">접기</button></div>
+      <div id="lbList"></div>
+      <div id="lbHint"></div>
+    </div>
+  </div>
 </div>
 
 <div id="gate">

@@ -22,8 +22,13 @@ const START_S = 30; // 출발선(아치 바로 앞) 위치
  * 경기 상태와 플레이어 데이터.
  * steps는 네트워크에서 0.5초마다 들어오는 정수 값이고, 화면에는 스프링으로 보간한 거리(dist)를 쓴다.
  */
+/** 데모용 가짜 명단 */
+export function demoRoster(count, teamCount) {
+  return Array.from({ length: count }, (_, i) => ({ id: i + 1, name: NAMES[i % NAMES.length], team: i % teamCount, score: 0 }));
+}
+
 export class RaceSim {
-  constructor(track, heightFn, count = 24, teamCount = 4, seed = 3) {
+  constructor(track, heightFn, roster = [], teamCount = 4, seed = 3) {
     this.track = track;
     this.heightFn = heightFn;
     this.teamCount = teamCount;
@@ -33,40 +38,79 @@ export class RaceSim {
     this.stateTime = 0;
     this.countdown = 3;
     this.fever = false;
-    const rnd = (this.rnd = mulberry32(seed));
+    this.online = false; // true면 localSteps를 바깥(교사 방)에서 채운다
+    this.rnd = mulberry32(seed);
     this.players = [];
-    const rows = Math.ceil(count / 8);
-    for (let i = 0; i < count; i++) {
-      const team = TEAMS[i % teamCount];
-      const lane = i % 8, row = Math.floor(i / 8);
-      this.players.push({
-        id: 'p' + i,
-        name: NAMES[i % NAMES.length],
-        num: i + 1,
-        team: team.id,
-        color: new THREE.Color(team.color),
-        skin: Math.floor(rnd() * 6),
-        steps: 0, // 네트워크 정수 값
-        rateEst: 0, // 추정 흔들기 속도(회/초)
-        prevSteps: 0, hist: [0],
-        localSteps: 0, // 가짜 입력용(학생 기기 내부)
-        dist: 0, vel: 0, // 화면용 보간 거리(m)·속도(m/s)
-        lane0: ((lane + 0.5) / 8 - 0.5) * (TRACK_WIDTH - 2.4),
-        lat: 0,
-        row,
-        rate: 1.9 + rnd() * 1.6, // 초당 흔들기
-        burst: rnd() * 10,
-        phase: rnd() * 6.28,
-        rank: i + 1,
-        glow: 0,
-        // 렌더러에 넘길 값
-        x: 0, y: 0, z: 0, yaw: 0, speed: 0, pose: 'idle',
-      });
-    }
-    this.rows = rows;
     this.netTimer = 0;
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Vector3();
+    // 선수가 없을 때 카메라가 볼 자리(출발선 중앙)
+    this.ghost = { dist: 0, lat: 0, x: 0, y: 0, z: 0, steps: 0, localSteps: 0, name: '', color: new THREE.Color('#fff') };
+    track.sample(START_S, this._p, this._t, this._r);
+    Object.assign(this.ghost, { x: this._p.x, y: this._p.y, z: this._p.z });
+    this.setRoster(roster, teamCount);
     this.reset();
+  }
+
+  /** 명단 교체: id가 같은 선수는 상태를 유지하고, 새 선수는 출발선에 세운다 */
+  setRoster(roster, teamCount = this.teamCount) {
+    this.teamCount = teamCount;
+    const old = new Map(this.players.map((p) => [p.id, p]));
+    const rnd = this.rnd;
+    this.players = roster.map((r, i) => {
+      let p = old.get(r.id);
+      if (!p) {
+        p = {
+          id: r.id,
+          skin: Math.floor(rnd() * 6),
+          steps: 0, // 네트워크 정수 값
+          rateEst: 0, // 추정 흔들기 속도(회/초)
+          prevSteps: 0, hist: [0],
+          localSteps: r.score || 0, // 흔든 횟수(데모는 가짜 입력, 온라인은 교사 방 점수)
+          dist: 0, vel: 0, // 화면용 보간 거리(m)·속도(m/s)
+          lat: null,
+          rate: 1.9 + rnd() * 1.6, // 초당 흔들기(데모)
+          burst: rnd() * 10,
+          phase: rnd() * 6.28,
+          rank: i + 1,
+          glow: 0,
+          x: 0, y: 0, z: 0, yaw: 0, speed: 0, pose: this.state === 'race' ? 'run' : this.state === 'countdown' ? 'ready' : 'idle',
+        };
+        if (this.state === 'race' || this.state === 'finish') { p.steps = p.prevSteps = Math.floor(p.localSteps); }
+      }
+      const team = TEAMS[r.team % TEAMS.length];
+      const lane = i % 8, row = Math.floor(i / 8);
+      const fresh = p.lat === null;
+      Object.assign(p, {
+        name: r.name, num: i + 1, team: team.id, teamIdx: r.team % TEAMS.length, color: new THREE.Color(team.color),
+        lane0: ((lane + 0.5) / 8 - 0.5) * (TRACK_WIDTH - 2.4), row,
+      });
+      if (fresh) {
+        p.lat = p.lane0;
+        if (this.state === 'race' || this.state === 'finish') p.dist = p.steps * METERS_PER_STEP - row * 2.2;
+      }
+      if (this.state === 'intro') { p.dist = -row * 2.2; p.rank = i + 1; }
+      return p;
+    });
+    this.rows = Math.ceil(this.players.length / 8);
+    this.sorted = [...this.players];
+    this.rosterVersion = (this.rosterVersion || 0) + 1;
+    this.layout(0);
+  }
+
+  /** 새로고침 복구: 진행 중이던 경기 상태와 경과 시간으로 되돌린다 */
+  resume(state, elapsed) {
+    this.state = state;
+    this.stateTime = elapsed;
+    if (state === 'countdown') this.countdown = 3 - Math.floor(elapsed);
+    if (state === 'race') this.timeLeft = Math.max(0, this.duration - elapsed);
+    for (const p of this.players) {
+      p.steps = p.prevSteps = Math.floor(p.localSteps);
+      p.hist = [p.steps];
+      p.dist = state === 'countdown' ? -p.row * 2.2 : p.steps * METERS_PER_STEP - p.row * 2.2;
+      p.pose = state === 'race' ? 'run' : state === 'countdown' ? 'ready' : 'idle';
+    }
+    if (state === 'finish') this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
+    this.layout(0);
   }
 
   reset() {
@@ -82,7 +126,7 @@ export class RaceSim {
   }
 
   startCountdown() {
-    if (this.state !== 'intro') return;
+    if (this.state !== 'intro' || !this.players.length) return;
     this.state = 'countdown';
     this.stateTime = 0;
     this.countdown = 3;
@@ -90,7 +134,7 @@ export class RaceSim {
   }
 
   get leader() {
-    let b = this.players[0];
+    let b = this.players[0] || this.ghost;
     for (const p of this.players) if (p.dist > b.dist) b = p;
     return b;
   }
@@ -110,7 +154,7 @@ export class RaceSim {
     } else if (this.state === 'race') {
       this.timeLeft = Math.max(0, this.duration - this.stateTime);
       this.fever = this.timeLeft <= 10;
-      this.fakeInput(dt);
+      if (!this.online) this.fakeInput(dt);
       if (this.timeLeft <= 0) {
         this.state = 'finish';
         this.stateTime = 0;
@@ -118,7 +162,8 @@ export class RaceSim {
         this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
       }
     } else if (this.state === 'finish') {
-      // 마지막 값으로 수렴한 뒤 우승자는 세리머니
+      // 늦게 도착한 마지막 흔들기(최대 1.5초)까지 반영한 뒤 순위를 확정한다
+      if (this.stateTime < 1.5) this.finalRanking = [...this.players].sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps));
     }
 
     // 0.5초마다 네트워크 동기화가 일어나는 것을 흉내
@@ -153,13 +198,17 @@ export class RaceSim {
 
     // 순위
     const sorted = [...this.players].sort((a, b) => b.dist - a.dist);
+    if (this.state === 'finish' && this.finalRanking) {
+      // 결과 발표 순위는 흔든 횟수 기준(화면 거리와 다를 수 있는 마지막 순간 보정)
+      sorted.sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps) || b.dist - a.dist);
+    }
     sorted.forEach((p, i) => {
       if (this.state === 'race' && i < p.rank - 1 && i < 3) p.glow = 1; // 상위권 진입 시 링 반짝
       p.rank = i + 1;
     });
     this.sorted = sorted;
 
-    if (this.state === 'finish') {
+    if (this.state === 'finish' && this.finalRanking) {
       const winner = this.finalRanking[0];
       for (const p of this.players) {
         if (p.vel < 0.4) p.pose = p === winner || p.rank <= 3 ? 'win' : 'idle';

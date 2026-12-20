@@ -91,10 +91,16 @@ export class Runners {
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
     this._s = new THREE.Vector3(1, 1, 1);
+    // 색 버퍼를 처음부터 만들어 두어 인원이 바뀌어도 셰이더를 다시 컴파일하지 않게 한다
+    const w = new THREE.Color(1, 1, 1);
+    for (const m of [this.torso, this.band, this.head, this.bib, this.ring]) for (let i = 0; i < count; i++) m.setColorAt(i, w);
+    for (const m of [this.upper, this.fore, this.shin]) for (let i = 0; i < count * 2; i++) m.setColorAt(i, w);
+    this.setCount(0);
   }
 
   /** 러너별 색 지정 */
   setColors(players) {
+    this.setCount(players.length);
     const c = new THREE.Color();
     players.forEach((p, i) => {
       const team = p.color;
@@ -112,8 +118,15 @@ export class Runners {
       }
     });
     for (const m of [this.torso, this.band, this.head, this.upper, this.fore, this.shin, this.ring, this.bib]) {
-      m.instanceColor.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
+  }
+
+  /** 보이는 인원 수(미리 잡아 둔 용량 안에서) */
+  setCount(n) {
+    n = Math.min(n, this.count);
+    for (const m of [this.torso, this.head, this.band, this.shorts, this.bib, this.ring]) m.count = n;
+    for (const m of [this.upper, this.fore, this.thigh, this.shin, this.shoe]) m.count = n * 2;
   }
 
   /**
@@ -121,7 +134,8 @@ export class Runners {
    */
   update(list, time, camPos = null) {
     const { _root, _a, _b, _c, _t, _r, _m, _v, _q, _s } = this;
-    for (let i = 0; i < list.length; i++) {
+    const n = Math.min(list.length, this.count);
+    for (let i = 0; i < n; i++) {
       const r = list[i];
       const run = r.pose === 'run' ? Math.min(1, r.speed / 6) : 0;
       const ph = r.phase;

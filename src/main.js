@@ -4,18 +4,22 @@ import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terra
 import { buildSky } from './world/sky.js';
 import { buildProps } from './world/props.js';
 import { Runners } from './runners.js';
-import { RaceSim, TEAMS } from './sim.js';
+import { RaceSim, TEAMS, demoRoster } from './sim.js';
 import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
 import { Dust, buildWindSand } from './particles.js';
 import { Post } from './post.js';
 import { HUD } from './hud.js';
 import * as audio from './audio.js';
+import { Room } from './net/room.js';
+import { Lobby } from './lobby.js';
+import { MAX_PLAYERS } from './net/proto.js';
 
 // 반드시 재질이 컴파일되기 전에 안개 셰이더를 교체한다.
 installAtmosphereFog();
 
 const params = new URLSearchParams(location.search);
-const PLAYER_COUNT = +(params.get('n') || 24);
+const DEMO = params.has('demo'); // ?demo → 가짜 선수로 시연
+const PLAYER_COUNT = Math.min(MAX_PLAYERS, +(params.get('n') || 24));
 const TEAM_COUNT = +(params.get('teams') || 4);
 
 const canvas = document.getElementById('scene');
@@ -58,9 +62,9 @@ const fires = [];
 props.group.traverse((o) => { if (o.userData.flicker) fires.push(o); });
 console.log(`[world] built in ${(performance.now() - t0).toFixed(0)}ms, track ${track.length.toFixed(0)}m`);
 
-// --- 선수
-const sim = new RaceSim(track, heightFn, PLAYER_COUNT, TEAM_COUNT);
-const runners = new Runners(PLAYER_COUNT);
+// --- 선수: 최대 인원만큼 미리 잡아 두고 들어온 만큼만 그린다
+const sim = new RaceSim(track, heightFn, DEMO ? demoRoster(PLAYER_COUNT, TEAM_COUNT) : [], TEAM_COUNT);
+const runners = new Runners(MAX_PLAYERS);
 runners.setColors(sim.players);
 scene.add(runners.group);
 
@@ -72,6 +76,27 @@ scene.add(wind.points);
 
 const post = new Post(renderer, scene, camera);
 const hud = new HUD(sim, TEAMS);
+
+// --- 교사 방(온라인): 학생이 들어오면 선수가 된다
+let room = null, lobby = null;
+if (!DEMO) {
+  sim.online = true;
+  lobby = new Lobby(sim, TEAMS);
+  room = new Room(sim, {
+    onRoster: () => { runners.setColors(sim.players); hud.rebuild(); lobby.render(); },
+    onNet: (on) => lobby.net(on),
+  });
+  lobby.attach(room);
+  if (sim.state === 'finish') hud.renderPodium();
+  // 경기 중 새로고침: 시작 화면을 건너뛰고, 첫 클릭·키 입력 때 소리를 켠다
+  if (sim.state !== 'intro') {
+    hud.entered = true;
+    hud.el.gate.classList.add('gone');
+    const wake = () => { audio.startAudio(); audio.setMusicState(lastState); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); };
+    addEventListener('pointerdown', wake);
+    addEventListener('keydown', wake);
+  }
+}
 
 // --- 화면 크기와 품질
 let quality = 1; // 1 → 0.85 → 0.7 → 0.55 (해상도 비율)
@@ -113,7 +138,7 @@ hud.onShot = (k) => (k === 'auto' ? (director.auto = true) : director.manual(k))
 
 function startRace() {
   audio.startAudio();
-  if (sim.state === 'intro') sim.startCountdown();
+  if (sim.state === 'intro' && sim.players.length) sim.startCountdown();
 }
 function resetRace() {
   sim.reset();
@@ -146,12 +171,14 @@ function frame(now = performance.now()) {
   last = now;
   time += dt;
 
-  if (sim.state === 'intro' && autoStart && hud.entered) {
+  if (DEMO && sim.state === 'intro' && autoStart && hud.entered) {
     introTimer += dt;
     if (introTimer > 8) startRace();
   }
 
   sim.update(dt);
+  room?.update();
+  lobby?.update(dt);
   runners.update(sim.players, time, camera.position);
   director.update(dt, time);
 
@@ -201,4 +228,4 @@ function frame(now = performance.now()) {
 }
 frame();
 
-window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get fps() { return fps; }, get quality() { return quality; } };
+window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, room, lobby, get fps() { return fps; }, get quality() { return quality; } };
