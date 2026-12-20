@@ -1,8 +1,9 @@
-// 학생 폰: 방 입장 → 흔들기 감지 → 누적 횟수 전송. 순위·상태는 교사 PC 방송을 그대로 보여 준다.
+// 학생 폰: 방 입장 → 경기 방식에 따라 흔든 횟수 또는 수학 답안을 전송한다.
 import { ShakeCounter } from './motion.js';
 import { Link } from './net/mqtt.js';
 import * as P from './net/proto.js';
 import { ITEMS, FX } from './items.js';
+import { mathPhone } from './mathphone.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
@@ -44,12 +45,32 @@ if (!P.PUBLIC.includes(preferred)) preferred = null;
 
 // ---- 입장 화면: 방 번호만으로 먼저 구독한다. 선택과 입장 확인 전에는 HELLO를 보내지 않는다.
 let lobby = null;
+let math; // undefined: 첫 STATE 전, null: 흔들기, 설정 객체: 수학
 const freshState = () => link?.active && seenAt != null && performance.now() - seenAt < 4000;
+const quiz = mathPhone(
+  () => listed && navigator.onLine !== false && freshState(),
+  bytes => link.publish(P.topicUp(me.room), bytes),
+);
+function setMode(config) {
+  const same = math === config || (math != null && config != null);
+  math = config;
+  if (same) return;
+  quiz.reset();
+  stopMotion();
+  if (me) clearItems();
+  $('mathPhone').hidden = !math;
+  $('vPlay').classList.toggle('math', !!math);
+  $('vPlay').classList.remove('finding');
+  $('joinHint').textContent = math ? '보기 4개 중 정답을 눌러요. 맞히면 앞으로 달려요!'
+    : math === null ? '휴대폰을 두 손으로 꼭 잡고\n제자리에서 가볍게 흔들어요.'
+    : '방 번호를 입력하면 경기 방식을 알려 드려요.';
+}
 function discover() {
   if (me) return;
   const room = $('iRoom').value.trim(), tag = qrTag(room);
   if (link && lobby?.room === room) return;
   disconnect(false);
+  setMode(undefined);
   full = false; lobby = null;
   $('roomStatus').textContent = $('jWarn').textContent = '';
   resetPicker();
@@ -114,13 +135,13 @@ $('bJoin').onclick = (e) => {
   if (tag === null) return ($('jWarn').textContent = '입장 링크가 잘못됐어요. QR을 다시 찍어 주세요.');
   discover();
   if (lobby.teams > 1 && lobby.team < 0) return;
-  // iOS의 권한 요청은 비동기 STATE 수신이 아니라 실제 터치 안에서 실행해야 한다.
-  if (needPerm) askMotion();
   if (!freshState()) {
     lobby.pending = name;
     netText(); return;
   }
   join(name);
+  // 첫 STATE가 이미 도착한 흔들기 방만 입장 터치에서 iOS 권한을 요청한다.
+  if (math === null && needPerm) askMotion();
 };
 
 function join(name) {
@@ -139,7 +160,6 @@ function start() {
   if (!link) connect(me.room);
   startedAt = performance.now();
   draw(); wake(); tick();
-  if (!motionOn && !needPerm) listenMotion();
 }
 function connect(room) {
   startedAt = performance.now(); roomName = '';
@@ -153,6 +173,7 @@ function connect(room) {
       openedAt = performance.now(); seenAt = unlistedAt = null;
       helloAt = sentAt = -Infinity; sentRaw = -1;
       if (!on.length) listed = false;
+      if (math) quiz.tick();
       netText();
     },
     maxAge: (u) => (P.isRelay(u) ? 50 * 60e3 : 0), rotateOk: () => st !== 2,
@@ -184,7 +205,7 @@ function clearItems() {
   document.body.classList.remove('fever', 'shake', 'frost', 'slow');
 }
 function clearPlay() {
-  clearItems();
+  clearItems(); stopMotion(); quiz.reset();
   st = tleft = duration = 0; listed = full = false;
   unlistedAt = null; helloAt = sentAt = -Infinity; sentRaw = -1;
   $('rank').textContent = $('team').textContent = $('teamTotal').textContent = '';
@@ -193,12 +214,13 @@ function clearPlay() {
 
 function netText() {
   const now = performance.now();
-  const fresh = freshState();
+  const fresh = freshState() && (!math || navigator.onLine !== false);
   if (lobby) {
     if (!fresh && lobby.teams) { resetPicker(); startedAt = now; }
     const status = fresh ? (lobby.teams > 1 ? `팀전 · ${lobby.teams}개 팀` : '개인전')
       : now - startedAt < 8000 ? '선생님 화면 찾는 중…' : '방 번호를 확인해 주세요. 다시 연결하고 있어요.';
-    const text = roomName ? `${roomName} · ${status}` : status;
+    const mode = fresh && math ? `수학 레이스 · ${math.grade}학년 · ` : '';
+    const text = `${roomName ? roomName + ' · ' : ''}${mode}${status}`;
     if ($('roomStatus').textContent !== text) $('roomStatus').textContent = text;
     return;
   }
@@ -208,6 +230,7 @@ function netText() {
   const text = `방 ${me.room}${roomName ? ' · ' + roomName : ''} · ${status}`;
   if ($('netT').textContent !== text) $('netT').textContent = text;
   const help = fresh && full ? '방이 가득 찼어요. 선생님께 알려 주세요.'
+    : !fresh && st === 2 && math ? '다시 연결되면 문제를 이어서 풀 수 있어요.'
     : !fresh && st === 2 ? '연결이 끊겨도 흔든 횟수는 계속 쌓여요.'
     : (!fresh || !listed) && now - startedAt >= 8000 ? '방 번호를 확인하거나 선생님 화면의 QR을 다시 찍어 주세요.' : '';
   if ($('netHelp').textContent !== help) $('netHelp').textContent = help;
@@ -222,7 +245,7 @@ function recv(b) {
     if (m.t === 14) { roomName = m.name || ''; netText(); return; }
     if (!me) return;
     if (m.t === 11 && m.id === me.id) return leave(m.why === 2 ? '선생님이 방을 종료했어요.' : m.why ? '새 방의 QR을 다시 찍어 주세요.' : '선생님이 명단에서 뺐어요.');
-    if (me.teams !== 1 || !listed || st !== 2) return;
+    if (math !== null || me.teams !== 1 || !listed || st !== 2) return;
     if (m.t === 12) gotItems(m);
     else if (m.t === 13) gotEvent(m);
     return;
@@ -230,6 +253,9 @@ function recv(b) {
   if (m.st > 3 || m.teams < 1 || m.teams > TEAM_NAMES.length || m.list.length > P.MAX_PLAYERS) return;
   // 수동 입장은 첫 STATE로 교사 고정. 시간이 지나거나 중계 서버를 바꿔도 다른 교사로 넘어가지 않는다.
   if (session.tag === -1) { session.tag = m.tag; if (me) save(); }
+  const mine = me && m.list.find((p) => p.id === me.id);
+  if (me && math && (!m.math || quiz.stale(m, mine))) return;
+  setMode(m.math ?? null);
   seenAt = performance.now();
   if (lobby) {
     const name = lobby.pending;
@@ -239,7 +265,6 @@ function recv(b) {
     if (!name || m.teams !== 1 || name !== P.cleanName($('iName').value) || lobby.room !== $('iRoom').value.trim()) return;
     join(name);
   }
-  const mine = m.list.find((p) => p.id === me.id);
   // 명단이 있으면 선생님이 바꾼 배정을 우선한다. 명단이 없고 팀 구성이 바뀌면 다시 선택한다.
   if (!mine && m.teams > 1 && (me.teams !== m.teams || !Number.isInteger(me.team) || me.team < 0 || me.team >= m.teams)) {
     clearPlay();
@@ -253,9 +278,9 @@ function recv(b) {
     if (m.teams > 1) clearItems();
     me.teams = m.teams; me.team = team; save();
   }
-  if (m.round !== me.round || st !== m.st) counter.reset();
+  if (!math && (m.round !== me.round || st !== m.st)) counter.reset();
   if (m.round !== me.round || (m.st === 0 && me.raw)) {
-    gotItems({ round: me.round, on: false, list: [] });
+    if (!math) gotItems({ round: me.round, on: false, list: [] });
     usedItem = 0; me.round = m.round; me.raw = 0; sentRaw = -1; save();
   }
   if (m.st === 0) duration = m.tleft;
@@ -277,17 +302,24 @@ function recv(b) {
       const total = totals.get(team), scores = [...totals.values()];
       const rank = 1 + scores.filter(n => n > total).length;
       const tie = scores.filter(n => n === total).length > 1;
-      $('teamTotal').textContent = `우리 팀 합계 ${total}회`;
+      $('teamTotal').textContent = math ? `팀 정답 ${total}개` : `우리 팀 합계 ${total}회`;
       $('rank').textContent = `우리 팀 ${tie ? '공동 ' : ''}${rank}등 / ${totals.size}팀`;
     } else {
       $('teamTotal').textContent = '';
-      $('rank').textContent = `${mine.rank}등 / ${m.list.length}명 · ${(mine.raw * 2.1).toFixed(0)}m`;
+      const tie = math && m.list.some(p => p !== mine && p.rank === mine.rank);
+      $('rank').textContent = `${tie ? '공동 ' : ''}${mine.rank}등 / ${m.list.length}명` + (math ? '' : ` · ${(mine.raw * 2.1).toFixed(0)}m`);
     }
   } else {
     unlistedAt ??= seenAt;
     $('team').textContent = $('rank').textContent = $('teamTotal').textContent = '';
   }
-  draw(); netText();
+  if (math) {
+    me.raw = mine?.raw ?? 0;
+    if (st < 2) $('rank').textContent = $('teamTotal').textContent = '';
+    $('vPlay').classList.remove('finding');
+    quiz.receive(m, mine, me, full);
+  } else draw();
+  netText();
 }
 
 // ---- 아이템전: 교사 PC가 정한 내 아이템을 큰 버튼으로, 누르면 USE를 보낸다
@@ -336,7 +368,7 @@ function gotEvent(m) {
   else if (mine && m.kind === P.EV.star) { toast('⭐ 별이 튕겨냈다!'); buzz(60); }
 }
 $('bItem').onclick = () => {
-  if (!myItem || st !== 2 || !link || me?.teams !== 1) return;
+  if (math !== null || !myItem || st !== 2 || !link || me?.teams !== 1) return;
   if (!listed || !validTag(me.tag) || seenAt == null || !link.publish(P.topicUp(me.room), P.use(me.id, me.round, myItem, me.tag))) {
     return toast('연결되면 다시 눌러 주세요.');
   }
@@ -347,6 +379,13 @@ $('bItem').onclick = () => {
 };
 
 function draw() {
+  if (math !== null) {
+    $('vPlay').classList.add('finding');
+    $('msg').textContent = '입장하는 중…';
+    return;
+  }
+  if (!motionOn && !needPerm) listenMotion();
+  $('bMotion').hidden = !needPerm;
   const msg = $('msg');
   const fever = me.teams === 1 && st === 2 && tleft <= 10;
   $('ownLabel').hidden = !(me.teams > 1);
@@ -366,6 +405,7 @@ function tick() {
   if (!link || link.stopped) return;
   const now = performance.now();
   netText();
+  if (math) quiz.tick();
   if (!link.active) return;
   // 예비 서버는 교사가 10초마다 학생 수를 조회한 뒤 합류한다. 첫 신호에는 그만큼 여유를 둔다.
   const firstWait = P.isRelay(link.active.url) ? 16000 : 5000;
@@ -376,36 +416,41 @@ function tick() {
   if (!full && now - helloAt >= (listed ? 10000 : 1500)) {
     if (link.publish(up, P.hello(me.id, me.team, me.name, me.tag))) helloAt = now;
   }
-  if (listed && (st >= 2 || me.raw) && ((me.raw !== sentRaw && now - sentAt >= 500) || now - sentAt >= 3000)) {
+  if (math === null && listed && (st >= 2 || me.raw) && ((me.raw !== sentRaw && now - sentAt >= 500) || now - sentAt >= 3000)) {
     if (link.publish(up, P.steps(me.id, me.round, me.raw, me.tag))) { sentRaw = me.raw; sentAt = now; }
   }
 }
 
 // ---- 흔들기 감지
 const counter = new ShakeCounter();
-let motionOn = false, needPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+let motionOn = false, motionTimer, needPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
 async function askMotion() {
-  if (!needPerm) return;
+  if (!me || math !== null || !needPerm || !freshState()) return;
   try { if ((await DeviceMotionEvent.requestPermission()) === 'granted') { needPerm = false; listenMotion(); } } catch {}
-  $('bMotion').hidden = !needPerm;
+  $('bMotion').hidden = !me || math !== null || !needPerm;
 }
 $('bMotion').onclick = askMotion;
-if (needPerm) $('bMotion').hidden = false;
 // iOS는 새로고침마다 권한을 다시 물어야 하므로, 화면 어디를 눌러도 한 번 요청한다
 addEventListener('pointerup', (e) => { if (needPerm && me && !e.target.closest('button')) askMotion(); });
 function listenMotion() {
-  if (motionOn) return;
+  if (motionOn || !me || math !== null) return;
   motionOn = true;
-  let got = false;
-  addEventListener('devicemotion', (e) => {
-    const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
-    if (!got) { got = true; $('pWarn').textContent = ''; }
-    if (st === 2 && counter.sample(a, e.timeStamp || performance.now())) hit();
-  });
-  setTimeout(() => { if (!got) $('pWarn').textContent = q.has('tap') ? '' : '이 기기에서는 흔들기 센서를 찾지 못했어요'; }, 3000);
+  addEventListener('devicemotion', onMotion);
+  motionTimer = setTimeout(() => { if (!q.has('tap')) $('pWarn').textContent = '이 기기에서는 흔들기 센서를 찾지 못했어요'; }, 3000);
+}
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
+  if (motionTimer) { clearTimeout(motionTimer); motionTimer = null; $('pWarn').textContent = ''; }
+  if (st === 2 && counter.sample(a, e.timeStamp || performance.now())) hit();
+}
+function stopMotion() {
+  if (motionOn) removeEventListener('devicemotion', onMotion);
+  motionOn = false;
+  clearTimeout(motionTimer);
+  $('bMotion').hidden = true; $('pWarn').textContent = '';
 }
 function hit() {
-  if (!me || st !== 2 || me.round < 0) return;
+  if (math !== null || !me || st !== 2 || me.round < 0) return;
   me.raw++; save();
   const big = $('big');
   big.textContent = me.raw;
@@ -433,11 +478,10 @@ function resume() {
 }
 document.addEventListener('visibilitychange', resume);
 addEventListener('online', resume);
+addEventListener('offline', () => { if (me && math) { quiz.tick(); netText(); } });
 addEventListener('pagehide', () => disconnect(!!me));
 addEventListener('pageshow', () => { if (!link) me ? start() : discover(); });
 window.__s = { get me() { return me; }, get link() { return link; }, hit, get item() { return myItem; }, use: () => $('bItem').onclick() };
 
-if (me) { // 새로고침: 같은 선수로 바로 다시 입장
-  start();
-  if (needPerm) askMotion();
-} else discover();
+if (me) start(); // 새로고침: 같은 선수로 재입장하되 첫 STATE 전에는 센서를 켜지 않는다.
+else discover();

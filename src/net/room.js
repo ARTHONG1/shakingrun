@@ -1,6 +1,7 @@
 // 교사 방: 방 코드·입장 명단·점수 집계·상태 방송·새로고침 복구. 경기의 정답은 교사 PC가 갖는다.
 import { Link } from './mqtt.js';
 import * as P from './proto.js';
+import { grade, startQuiz } from './quiz.js';
 
 const KEY = 'sr_teacher';
 const STATES = { intro: 0, countdown: 1, race: 2, finish: 3 };
@@ -27,6 +28,8 @@ export class Room {
     this.order = [];
     this.round = 0;
     this.teams = 1;
+    this.math = null;
+    this.mathDirty = false;
     this.choosing = !!session.chooseMode;
     this.soloItems = items?.on ?? true;
     this.stateAt = Date.now();
@@ -76,11 +79,12 @@ export class Room {
     this.choosing = !!s.choosing && !s.players.length && s.state === 'intro';
     this.soloItems = s.soloItems ?? s.itemsOn ?? true;
     this.round = s.round;
+    this.math = P.validMath(s.math) ? s.math : null;
     for (const p of s.players) this.players.set(p.id, { ...p, team: p.team >= 0 && p.team < this.teams ? p.team : 0,
       score: this.teams > 1 ? p.raw : p.score, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
     this.order = s.players.map((p) => p.id);
     this.sim.duration = s.duration || this.sim.duration;
-    if (this.items && this.teams === 1) { this.items.on = this.soloItems; this.items.load(s.items); }
+    if (this.items && !this.math && this.teams === 1) { this.items.on = this.soloItems; this.items.load(s.items); }
     else this.items?.setOn(false);
     this.applyRoster();
     let el = Math.max(0, (Date.now() - s.stateAt) / 1000);
@@ -96,9 +100,9 @@ export class Room {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), name: this.name, code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
-        teamMode: this.teams > 1, choosing: this.choosing, soloItems: this.soloItems,
+        teamMode: this.teams > 1, choosing: this.choosing, soloItems: this.soloItems, math: this.math,
         state: this.sim.state, stateAt: this.stateAt, items: this.items?.dump(),
-        players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, score: sp ? sp.localSteps : p.score }; }),
+        players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, quiz:p.quiz, score: sp ? sp.localSteps : p.score }; }),
       }));
     } catch {}
   }
@@ -116,14 +120,22 @@ export class Room {
   simP(id) { return this.sim.players.find((p) => p.id === id); }
   applyRoster() {
     this.sim.teamMode = this.teams > 1;
-    this.sim.setRoster(this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, team: p.team, score: p.score }; }), this.teams);
+    this.sim.math = this.math;
+    this.sim.setRoster(this.order.map((id) => {
+      const p = this.players.get(id);
+      if (this.math) p.quiz ??= startQuiz(id);
+      return { id, name:p.name, team:p.team, score:p.score, streak:p.quiz?.streak };
+    }), this.teams);
     this.onRoster?.();
   }
-  setTeams(n) {
+  setTeams(n, math = null) {
+    if (math !== null && !P.validMath(math)) return false;
     if (!Number.isInteger(n) || n < 1 || n > 8 || this.order.length || this.sim.state !== 'intro') return false;
     this.teams = n;
+    this.math = math;
+    this.sim.timeLeft = this.sim.duration = math?.duration ?? 60;
     this.choosing = false;
-    this.items?.setOn(n === 1 && this.soloItems);
+    this.items?.setOn(!math && n === 1 && this.soloItems);
     this.applyRoster(); this.save(); this.broadcast();
     return true;
   }
@@ -136,7 +148,7 @@ export class Room {
 
   recv(b) {
     const m = P.decode(b);
-    if (!m || m.t > 4 || !m.id || m.tag !== this.tag) return;
+    if (!m || m.t > 5 || !m.id || m.tag !== this.tag) return;
     const now = performance.now();
     let p = this.players.get(m.id);
     if (m.t === 1) { // HELLO
@@ -148,7 +160,19 @@ export class Room {
         this.applyRoster(); this.save();
       } else if (p.name !== m.name) { p.name = m.name; this.applyRoster(); }
       p.seen = now; this.sendT = Math.min(this.sendT, performance.now() / 1000 - 0.8);
-    } else if (m.t === 2 && p) { // STEPS(이번 판 누적값)
+    } else if (m.t === 5 && p && this.math) {
+      const q = p.quiz, stamp = Date.now();
+      const open = this.sim.state === 'race' || (this.sim.state === 'finish' && this.sim.stateTime < 0.45);
+      if (!open || m.round !== this.round || q.seq !== m.seq || stamp < q.until) return;
+      p.seen = now;
+      const sp = this.simP(p.id);
+      if (grade(this.math,q,m.choice,stamp)) {
+        sp.localSteps = p.score = ++p.raw;
+        sp.boost = 1;
+      }
+      sp.streak = q.streak;
+      this.mathDirty = true;
+    } else if (m.t === 2 && p && !this.math) { // STEPS(이번 판 누적값)
       p.seen = now;
       const st = this.sim.state;
       const open = st === 'race' || (st === 'finish' && this.sim.stateTime < 1.5);
@@ -160,7 +184,7 @@ export class Room {
       p.raw += d; p.last = now;
       const sp = this.simP(m.id);
       if (sp) sp.localSteps = this.sim.teamMode ? p.raw : sp.localSteps + d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
-    } else if (m.t === 4 && p) { // USE: 폰의 아이템 버튼
+    } else if (m.t === 4 && p && !this.math) { // USE: 폰의 아이템 버튼
       p.seen = now;
       if (!this.sim.teamMode && m.round === this.round) this.items?.use(m.id, m.item);
     } else if (m.t === 3 && p) p.seen = -Infinity; // BYE: 명단은 유지(다시 들어오면 이어서)
@@ -178,9 +202,16 @@ export class Room {
         for (const p of this.players.values()) { p.raw = 0; p.score = 0; p.last = performance.now(); }
       }
       if (sim.state === 'intro') for (const p of this.players.values()) { p.raw = 0; p.score = 0; }
+      if (this.math && (sim.state === 'intro' || sim.state === 'countdown')) {
+        for (const p of this.players.values()) p.quiz = startQuiz(p.id);
+      }
       this.sendT = 0; this.save();
     }
-    if (now - this.sendT >= 1) { this.sendT = now; this.broadcast(); this.sendItems(); }
+    // 동시 제출은 한 번에 묶어 보낸다. 유실된 경우에도 1초마다 같은 진행 상태를 복구한다.
+    if (now - this.sendT >= (this.mathDirty ? 0.15 : 1)) {
+      if (this.mathDirty) { this.save(); this.mathDirty = false; this.saveT = now; }
+      this.sendT = now; this.broadcast(); this.sendItems();
+    }
     else if (this.items && this.items.version !== this.itemV && now - this.itemT >= 0.15) this.sendItems();
     if (now - this.saveT >= 1) { this.saveT = now; this.save(); }
   }
@@ -188,20 +219,29 @@ export class Room {
   sendItems() {
     const it = this.items; if (!it) return;
     this.itemV = it.version; this.itemT = performance.now() / 1000;
+    if (this.math) return;
     const list = this.sim.players.map((sp) => ({ id: sp.id, item: it.held(sp.id), flags: it.flags(sp.id) }));
     this.link.publish(P.topicDown(this.code), P.items(this.round, it.on, list, this.tag));
   }
   /** 산타 등장·공격 결과 같은 순간 소식 */
   sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids, this.tag)); }
   setItems(on) {
-    if (this.sim.teamMode) return;
+    if (this.sim.teamMode || this.math) return;
     this.soloItems = on; this.items?.setOn(on); this.save();
   }
   broadcast() {
     const sim = this.sim;
-    const list = (sim.sorted || sim.players).map((sp, i) => ({ id: sp.id, rank: i + 1, team: sp.teamIdx, raw: Math.floor(sp.localSteps) }));
+    const stamp = Date.now();
+    const list = (sim.sorted || sim.players).map((sp, i) => {
+      const entry = { id:sp.id, rank:i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
+      if (this.math) {
+        const q = this.players.get(sp.id).quiz;
+        Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, review:q.review, wait:q.until-stamp });
+      }
+      return entry;
+    });
     const tleft = sim.state === 'race' ? sim.timeLeft : sim.state === 'countdown' ? 4 - sim.stateTime : sim.state === 'finish' ? 0 : sim.duration;
-    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list));
+    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list, this.math));
     const now = performance.now();
     if (this.name && now - this.nameT >= 2800) {
       this.nameT = now;

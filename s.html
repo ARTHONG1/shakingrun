@@ -109,6 +109,7 @@
   }
   @media (prefers-reduced-motion: reduce) { *, body::before { animation: none !important; transition: none !important; } }
 </style>
+<link rel="stylesheet" href="/src/mathphone.css" />
 </head>
 <body>
 <div id="toast" role="status"></div>
@@ -130,7 +131,7 @@
       </div>
       <div class="warn" id="jWarn" role="alert"></div>
       <button id="bJoin" type="submit">입장하기</button>
-      <p class="tip">휴대폰을 두 손으로 꼭 잡고<br />제자리에서 가볍게 흔들어요.</p>
+      <p class="tip" id="joinHint">방 번호를 입력하면 경기 방식을 알려 드려요.</p>
     </form>
     <a id="teacher" href="./?teacher=1">선생님 화면으로 →</a>
   </section>
@@ -144,6 +145,23 @@
     <div id="teamTotal"></div>
     <div id="rank"></div>
     <div id="bar"><i></i></div>
+    <div id="mathPhone" hidden>
+      <div id="mathStats">
+        <div>남은 시간<strong id="mathTimer"></strong></div>
+        <div>내 정답<strong id="mathScore"></strong></div>
+        <div>연속 정답<strong id="mathStreak"></strong></div>
+      </div>
+      <div id="mathSheet">
+        <div id="mathLabel"></div>
+        <div id="mathStatus" role="status"></div>
+        <div id="mathPrompt" aria-live="polite"></div>
+        <div id="mathFeedback" role="status"></div>
+      </div>
+      <div id="mathChoices" role="group" aria-labelledby="mathPrompt" hidden>
+        <button type="button" disabled></button><button type="button" disabled></button>
+        <button type="button" disabled></button><button type="button" disabled></button>
+      </div>
+    </div>
     <div id="fx"></div>
     <button id="bItem"><span class="e"></span><span class="n"></span><span class="d"></span><span class="tap">눌러서 쓰기!</span></button>
     <button id="bMotion" hidden>흔들기 센서 켜기</button>

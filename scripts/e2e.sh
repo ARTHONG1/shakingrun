@@ -17,9 +17,14 @@ if ! "$PW" list 2>/dev/null | grep -A3 -- "$S" | grep -q "headed: true"; then
   "$PW" -s="$S" close >/dev/null 2>&1 || true
   "$PW" -s="$S" open --headed about:blank >/dev/null
 fi
-for TEAM in false true; do
+MODES=(solo team math mathteam)
+if [[ -n "$2" ]]; then MODES=("$2"); fi
+for MODE in "${MODES[@]}"; do
+  TEAM=false; MATH=false
+  [[ "$MODE" == *team ]] && TEAM=true
+  [[ "$MODE" == math* ]] && MATH=true
   TMP=$(mktemp -t e2e)
-  sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" test/e2e-phones.js > "$TMP"
+  sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" -e "s/const mathRace = false/const mathRace = $MATH/" test/e2e-phones.js > "$TMP"
   OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
   rm -f "$TMP"
   print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'

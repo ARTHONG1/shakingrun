@@ -1,8 +1,11 @@
 // 교사 PC ↔ 학생 폰 메시지(바이너리, 리틀엔디언). 방 = 주제 두 개.
 //  학생→교사  <방>/u : HELLO [1,id32,team,nameLen,name…] · STEPS [2,id32,round,raw16] · BYE [3,id32] · USE [4,id32,round,item]
+//                     ANSWER [5,id32,round,seq16,choice]
 //  교사→학생  <방>/d : STATE [10,round,state,tleft16(0.1초),teams,tag16,n, n×(id32,rank,team,raw16)] · KICK [11,id32,why]
 //                     ITEMS [12,round,on,n, n×(id32,item,flags)] · EVENT [13,round,kind,item,n, n×id32]
 //  tag = 교사 화면마다 다른 임의 값. 같은 방 번호를 다른 교사가 쓰고 있는지 알아본다.
+import { TOPICS } from '../math.js';
+
 export const PREFIX = 'arthong1/sr1/';
 export const topicUp = (room) => PREFIX + room + '/u';
 export const topicDown = (room) => PREFIX + room + '/d';
@@ -62,13 +65,40 @@ export function event(round, kind, item, ids = [], tag) {
   return tagged(b, tag);
 }
 
-export function state(round, st, tleft, teams, tag, list) {
+// 문제 전문 대신 출제 조건과 학생별 시드만 공유한다. 보기 번호 0~3은 교사가 채점한다.
+export function validMath(c) {
+  return !!c && [60,180,300].includes(c.duration) && [0,1,2].includes(c.level) &&
+    Array.isArray(c.topics) && c.topics.length > 0 && c.topics.length <= TOPICS.length &&
+    new Set(c.topics).size === c.topics.length && c.topics.every(id => TOPICS.some(t => t.id === id && t.grade === c.grade)) &&
+    // 비트 마스크에서 복원한 단 순서와 출제 순서가 같아야 같은 시드에서 같은 문제가 나온다.
+    Array.isArray(c.tables) && c.tables.length > 0 && c.tables.length <= 8 &&
+    c.tables.every((d,i) => Number.isInteger(d) && d >= 2 && d <= 9 && (!i || d > c.tables[i-1]));
+}
+export function answer(id, round, seq, choice, tag) {
+  const b = new Uint8Array(9), v = new DataView(b.buffer);
+  b[0] = 5; v.setUint32(1,id,true); b[5] = round; v.setUint16(6,seq,true); b[8] = choice;
+  return tagged(b,tag);
+}
+
+export function state(round, st, tleft, teams, tag, list, math = null) {
   const n = Math.min(list.length, MAX_PLAYERS);
-  const b = new Uint8Array(9 + n * 8), v = new DataView(b.buffer);
+  const base = 9 + n * 8;
+  const b = new Uint8Array(base + (math ? 5 + math.topics.length + 10*n : 0)), v = new DataView(b.buffer);
   b[0] = 10; b[1] = round; b[2] = st; v.setUint16(3, Math.max(0, Math.round(tleft * 10)), true); b[5] = teams; v.setUint16(6, tag, true); b[8] = n;
   for (let i = 0; i < n; i++) {
     const p = list[i], o = 9 + i * 8;
     v.setUint32(o, p.id, true); b[o + 4] = p.rank; b[o + 5] = p.team; v.setUint16(o + 6, Math.min(65535, p.raw), true);
+  }
+  if (math) {
+    b[5] |= 128; // 수학일 때만 STATE 확장. 기존 흔들기 형식은 보존한다.
+    const mask = math.tables.reduce((bits,d) => bits | (1 << (d-2)),0);
+    b.set([math.grade, math.level, math.duration/60, mask, math.topics.length, ...math.topics],base);
+    let o = base + 5 + math.topics.length;
+    for (let i=0; i<n; i++,o+=10) {
+      const p = list[i];
+      v.setUint16(o,p.seq,true); v.setUint32(o+2,p.seed,true); v.setUint16(o+6,p.streak,true);
+      v.setUint16(o+8,Math.min(2000,Math.max(0,Math.ceil(p.wait))) | (p.review ? 32768 : 0),true);
+    }
   }
   return b;
 }
@@ -80,7 +110,7 @@ export function decode(b) {
   const v = new DataView(b.buffer, b.byteOffset, b.length), t = b[0];
   if (t & 128) {
     const type = t & 127;
-    if (![1,2,3,4,11,12,13].includes(type) || b.length > 6 + MAX_PLAYERS * 6) return null;
+    if (![1,2,3,4,5,11,12,13].includes(type) || b.length > 6 + MAX_PLAYERS * 6) return null;
     const msg = decode(new Uint8Array([type, ...b.subarray(3)]));
     return msg && { ...msg, tag: v.getUint16(1, true) };
   }
@@ -92,6 +122,7 @@ export function decode(b) {
     return { t, round: b[1], on: !!b[2], list };
   }
   if (b.length < 5) return null;
+  if (t === 5 && b.length === 9 && b[8] < 4) return { t, id:v.getUint32(1,true), round:b[5], seq:v.getUint16(6,true), choice:b[8] };
   if (t === 4 && b.length === 7 && b[6] >= 1 && b[6] <= 6) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
   if (t === 13 && b[2] >= 1 && b[2] <= 4 && b[3] <= 6 && b[4] <= MAX_PLAYERS && b.length === 5 + b[4] * 4) {
     const ids = [];
@@ -101,10 +132,29 @@ export function decode(b) {
   if (t === 1 && b[5] < 8 && b[6] <= 32 && b.length > 7 && b.length === 7 + b[6]) return { t, id: v.getUint32(1, true), team: b[5], name: cleanName(td.decode(b.subarray(7))) };
   if (t === 2 && b.length === 8) return { t, id: v.getUint32(1, true), round: b[5], raw: v.getUint16(6, true) };
   if (t === 3 && b.length === 5) return { t, id: v.getUint32(1, true) };
-  if (t === 10 && b[2] <= 3 && b[5] >= 1 && b[5] <= 8 && b[8] <= MAX_PLAYERS && b.length >= 9 && b.length === 9 + b[8] * 8) {
-    const list = [];
-    for (let i = 0; i < b[8]; i++) { const o = 9 + i * 8; if (!b[o + 4] || b[o + 4] > b[8] || b[o + 5] >= b[5]) return null; list.push({ id: v.getUint32(o, true), rank: b[o + 4], team: b[o + 5], raw: v.getUint16(o + 6, true) }); }
-    return { t, round: b[1], st: b[2], tleft: v.getUint16(3, true) / 10, teams: b[5], tag: v.getUint16(6, true), list };
+  if (t === 10 && b.length >= 9 && b[2] <= 3 && b[8] <= MAX_PLAYERS) {
+    const teams = b[5] & 127, n = b[8], base = 9 + n*8, list = [];
+    if (teams < 1 || teams > 8 || b.length < base) return null;
+    let math = null, q = base;
+    if (b[5] & 128) {
+      q += 5 + b[base+4];
+      if (b.length !== q + n*10) return null;
+      const tables = [2,3,4,5,6,7,8,9].filter(d => b[base+3] & (1 << (d-2)));
+      math = { grade:b[base], level:b[base+1], duration:b[base+2]*60, tables, topics:[...b.subarray(base+5,q)] };
+      if (!validMath(math)) return null;
+    } else if (b.length !== base) return null;
+    for (let i=0; i<n; i++, q+=10) {
+      const o = 9 + i*8;
+      if (!b[o+4] || b[o+4] > n || b[o+5] >= teams) return null;
+      const p = { id:v.getUint32(o,true), rank:b[o+4], team:b[o+5], raw:v.getUint16(o+6,true) };
+      if (math) {
+        const flags = v.getUint16(q+8,true);
+        Object.assign(p,{ seq:v.getUint16(q,true), seed:v.getUint32(q+2,true), streak:v.getUint16(q+6,true), wait:flags & 32767, review:!!(flags & 32768) });
+        if (p.wait > 2000 || p.streak > p.raw || p.raw > p.seq) return null;
+      }
+      list.push(p);
+    }
+    return { t, round:b[1], st:b[2], tleft:v.getUint16(3,true)/10, teams, tag:v.getUint16(6,true), list, math };
   }
   if (t === 11 && b.length === 6) return { t, id: v.getUint32(1, true), why: b[5] };
   return null;

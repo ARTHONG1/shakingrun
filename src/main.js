@@ -77,7 +77,7 @@ let sleds;
 function syncMode() {
   if (sim.teamMode) sleds ??= new TeamSleds(scene, sim);
   runners.tags.visible = !sim.teamMode;
-  document.getElementById('btnItems').hidden = sim.teamMode;
+  document.getElementById('btnItems').hidden = sim.teamMode || !!sim.math;
   itemHud.render();
 }
 const runners = new Runners(MAX_PLAYERS);
@@ -226,7 +226,7 @@ hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
 function toggleItems() {
-  if (sim.teamMode || room?.choosing || sim.state === 'race') return;
+  if (sim.teamMode || sim.math || room?.choosing || sim.state === 'race') return;
   if (room) room.setItems(!items.on); else items.setOn(!items.on);
   itemHud.render();
 }
@@ -294,7 +294,7 @@ function frame(now = performance.now()) {
   for (const p of sim.players) {
     if (p.speed > 1.5 && Math.random() < dt * p.speed * 1.4) {
       const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
-      dust.emit(p.x - sy * 0.3, p.y + 0.08, p.z - cy * 0.3, -sy * p.speed * 0.15, -cy * p.speed * 0.15, 1, 0.35 + p.speed * 0.03);
+      dust.emit(p.x - sy * 0.3, p.y + 0.08, p.z - cy * 0.3, -sy * Math.min(p.speed,22) * 0.15, -cy * Math.min(p.speed,22) * 0.15, 1, 0.35 + Math.min(p.speed,22) * 0.03);
     }
   }
   dust.update(dt);

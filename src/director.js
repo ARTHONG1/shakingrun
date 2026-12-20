@@ -106,7 +106,7 @@ export class CameraDirector {
       this.cutTo(stateTime < 1.5 ? 'front' : 'winner');
       return;
     }
-    if (fever) {
+    if (fever || (this.sim.math && timeLeft <= 10)) {
       this.cutTo(timeLeft <= 3.6 ? 'front' : this.reduced ? 'chase' : 'fpv');
       return;
     }
@@ -145,6 +145,16 @@ export class CameraDirector {
     const s0 = sim.sCenter(leader);
     const speed = smoothstep(1, 15, leader.speed || 0);
     const motion = this.reduced ? 0 : 1;
+    // 여러 명이 한 번에 맞히면 썰매가 한 프레임에 수 m를 전진한다.
+    // 세계 좌표 대신 선두를 기준으로 카메라의 상대 이동에만 관성을 적용한다.
+    if (sim.math) {
+      if (this.mathLeader === leader) {
+        const dx = leader.x-this.mx, dy = leader.y-this.my, dz = leader.z-this.mz;
+        for (const v of [this.pos,this.look]) { v.x+=dx; v.y+=dy; v.z+=dz; }
+      } else this.snap = true;
+      this.mathLeader = leader;
+      this.mx = leader.x; this.my = leader.y; this.mz = leader.z;
+    }
     track.sample(s0, _p, _t, _r);
     track.sample(s0+14, null, this._f);
     const bend = clamp(this._f.dot(_r)*0.44,-0.14,0.14);
@@ -160,7 +170,7 @@ export class CameraDirector {
       const width = Math.min(1, (sim.squads.length - 1) / 3);
       if (group) {
         this.pack(_tl, 8);
-        if (sim.state === 'race') _tl.lerp(_c.set(leader.x, leader.y, leader.z), 0.45);
+        if (sim.state === 'race') _tl.lerp(_c.set(leader.x, leader.y, leader.z), sim.math ? 0.8 : 0.45);
       } else {
         // 선두가 바뀐 근접 컷에서는 다른 대열을 가로질러 이동하지 않는다.
         if (this.teamFocus !== leader) this.snap = true;
@@ -315,6 +325,10 @@ export class CameraDirector {
     const ground = this.h(_tp.x, _tp.z) + 1.0;
     if (_tp.y < ground) _tp.y = ground;
 
+    if (sim.math && sim.state === 'race') {
+      _tl.lerp(_c.set(leader.x,leader.y+1.3,leader.z),0.4);
+      follow = Math.max(8,follow); lookFollow = Math.max(12,lookFollow);
+    }
     targetRoll *= motion;
     if (this.snap) {
       this.pos.copy(_tp); this.look.copy(_tl); this.roll = targetRoll; this.fov = fov;

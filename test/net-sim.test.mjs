@@ -7,6 +7,7 @@ import { Link } from '../src/net/mqtt.js';
 import * as P from '../src/net/proto.js';
 import { Track } from '../src/world/terrain.js';
 import { RaceSim } from '../src/sim.js';
+import { TOPICS, question } from '../src/math.js';
 
 function classroom(t) {
   const epoch = 1700000000000;
@@ -43,9 +44,10 @@ function classroom(t) {
   }
   const noop = () => {};
   function el(id) {
-    if (!elements.has(id)) elements.set(id, { classList:{ add:noop, remove:noop, toggle:noop }, style:{}, firstChild:{ style:{} }, focus:noop, value:'' });
+    if (!elements.has(id)) elements.set(id, { classList:{ add:noop, remove:noop, toggle:noop }, style:{}, firstChild:{ style:{} }, dataset:{}, children:[], focus:noop, value:'' });
     return elements.get(id);
   }
+  el('mathChoices').children = [0,1,2,3].map(i => el('answer'+i));
   Object.assign(globalThis, {
     WebSocket: Socket, window: {}, addEventListener:noop, document:{ body:el('body'), getElementById:el, addEventListener:noop },
     location:new URL('https://classroom.invalid/'), localStorage:{ getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k) },
@@ -92,6 +94,69 @@ test('팀 선택, 재입장, 공동 순위, 막판 누적 합계, 교사 복구�
   assert.equal(old.teams,1); assert.ok(old.sim.players.every(p=>p.teamIdx===0)); old.link.stop();
 });
 
+for (const teams of [1,4]) test(`수학 ${teams===1?'개인':'팀'}전: 40명 동시 채점, 복습, 복구, 재경기`, t => {
+  const {teacher:r, sim:s, advance} = classroom(t);
+  const cfg = { grade:2, topics:[TOPICS.find(t=>t.grade===2 && t.tables).id], tables:[6,7,8,9], level:1, duration:180 };
+  assert.equal(r.setTeams(teams,{...cfg,tables:[]}),false);
+  assert.equal(r.setTeams(teams,{...cfg,tables:[9,6]}),false);
+  assert.equal(r.setTeams(teams,{...cfg,topics:[255]}),false);
+  assert.ok(r.setTeams(teams,cfg));
+  assert.equal(s.duration,180);
+  for (let id=1;id<=40;id++) r.recv(P.hello(id,(id-1)%teams,'선수'+id,17));
+  s.startCountdown(); advance(4500);
+  const pick = (p,wrong=false) => {
+    const {seed,seq} = p.quiz;
+    const q = question(cfg,seed);
+    return P.answer(p.id,r.round,seq,(q.correct + Number(wrong))%4,17);
+  };
+  const first = r.players.get(1), missed = first.quiz.seed;
+  for (const p of r.players.values()) {
+    const packet = pick(p,p===first);
+    r.recv(packet); r.recv(packet); r.recv(P.steps(p.id,r.round,5,17));
+    r.recv(pick(p)); // 정답 직후/오답 확인 중 추가 제출 무시
+    assert.equal(p.quiz.seq,1);
+    assert.equal(p.raw,p===first?0:1);
+  }
+  let data;
+  const publish = r.link.publish.bind(r.link);
+  r.link.publish = (topic,b) => { if(b[0]===10) data=b; return publish(topic,b); };
+  advance(250);
+  assert.equal(data.length < 1024,true);
+  const msg = P.decode(data);
+  assert.deepEqual(msg.math,cfg); assert.equal(msg.list.length,40);
+  const entry = msg.list.find(p=>p.id===1);
+  assert.equal(entry.seq,1); assert.equal(entry.seed,first.quiz.seed);
+  assert.ok(entry.wait > 1500 && entry.wait <= 2000);
+  assert.equal(P.decode(data.subarray(0,-1)),null);
+  assert.equal(P.decode(P.answer(1,r.round,1,4,17)),null);
+  assert.equal(P.decode(P.state(1,2,55,1,17,[])).math,null);
+  advance(1850);
+  if (teams===1) {
+    assert.equal(s.sorted[1].rank,1); assert.equal(s.sorted[39].rank,40);
+    assert.ok(Math.abs(s.sorted[0].dist-20)<0.1);
+  } else {
+    assert.deepEqual(s.squads.map(a=>a.localSteps),[10,10,10,9]);
+    assert.ok(Math.abs(s.squads[0].dist-200)<0.1);
+  }
+  for (let i=0;i<3;i++) { r.recv(pick(first)); advance(500); }
+  assert.equal(first.quiz.seed,missed); assert.ok(first.quiz.review);
+  assert.equal(first.quiz.streak,3); assert.equal(first.raw,3);
+  r.save(); r.link.stop();
+  const fresh = new RaceSim(new Track(),()=>0); fresh.online = true;
+  const restored = new Room(fresh,{session:{...savedRoom(),resume:true}});
+  assert.deepEqual(restored.math,cfg);
+  assert.deepEqual(restored.players.get(1).quiz,first.quiz);
+  assert.equal(restored.simP(1).streak,3);
+  fresh.stateTime = 179; fresh.update(0.1); assert.equal(fresh.fever,false);
+  const answer = pick(first);
+  restored.recv(answer); assert.equal(restored.simP(1).localSteps,4);
+  fresh.update(1); restored.update(); assert.equal(fresh.state,'finish');
+  fresh.reset(); restored.update(); fresh.startCountdown(); restored.update(); fresh.update(4.1); restored.update();
+  restored.recv(answer);
+  assert.equal(restored.simP(1).localSteps,0); assert.equal(restored.players.get(1).quiz.seq,0);
+  restored.link.stop();
+});
+
 test('2~8팀·40명 모두 견인 대열에 한 번씩 배치', () => {
   const s = new RaceSim(new Track(),()=>0);
   s.teamMode = true;
@@ -103,6 +168,37 @@ test('2~8팀·40명 모두 견인 대열에 한 번씩 배치', () => {
     assert.ok(s.players.every(p=>Number.isFinite(p.x+p.y+p.z+p.yaw)));
     assert.equal(s.squads.reduce((sum,q)=>sum+q.localSteps,0),s.players.reduce((sum,p)=>sum+Math.floor(p.localSteps),0));
   }
+});
+
+test('수학 휴대폰: 첫 답안 유실 후 자동 재전송, 중복 차단, 오답 안내와 새 경기', async t => {
+  const { advance, teacher, sim, options, el } = classroom(t);
+  const cfg = { grade:5, topics:[36,37,38], tables:[2], level:2, duration:300 };
+  assert.ok(teacher.setTeams(1,cfg));
+  await import('../src/student.js?math');
+  el('iRoom').value='1234'; el('iName').value='분수'; el('bJoin').onclick();
+  advance(3500);
+  const phone = window.__s, p = teacher.players.get(phone.me.id);
+  sim.startCountdown(); advance(5500);
+  const buttons = el('mathChoices').children;
+  const check = () => {
+    const q = question(cfg,p.quiz.seed);
+    assert.equal(el('mathPrompt').textContent,q.prompt);
+    assert.deepEqual(buttons.map(b=>b.textContent),q.choices);
+    assert.ok(buttons.every(b=>!b.disabled));
+    return q.correct;
+  };
+  const i = check();
+  options.drop = true; buttons[i].onclick(); advance(350);
+  assert.equal(p.raw,0); assert.ok(buttons.every(b=>b.disabled));
+  options.drop = false; options.duplicate = true; advance(1600);
+  assert.equal(p.raw,1); assert.equal(p.quiz.seq,1); assert.equal(phone.me.raw,1);
+  const j = check(); buttons[(j+1)%4].onclick(); advance(1800);
+  assert.equal(el('mathFeedback').textContent,'정답은 '+buttons[j].textContent);
+  assert.ok(buttons.every(b=>b.disabled));
+  advance(600); check(); assert.equal(p.raw,1); assert.equal(p.quiz.streak,0);
+  sim.reset(); advance(1500); assert.equal(phone.me.raw,0);
+  sim.startCountdown(); advance(5500); check(); assert.equal(p.quiz.seq,0);
+  phone.link.stop(); teacher.link.stop();
 });
 
 test('30명 입장, 충돌, 점수 유실·중복·위조, 학생 및 교사 복구', async t => {

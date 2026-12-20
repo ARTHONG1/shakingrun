@@ -1,8 +1,9 @@
 /* 팀전은 개인 순위와 아이템·피버 안내 대신 한 장의 팀 전광판만 쓴다. */
-#hud.team-mode :is(#fever, #santaBanner, #itemFeed, #itemLegend),
+#hud:is(.team-mode, .math-mode) :is(#fever, #santaBanner, #itemFeed, #itemLegend),
+#hud.math-mode :is(#btnItems, .row .it),
 #hud:not([data-state="race"]) .sled-tags { display: none; }
 
-#hud.team-mode #right, #hud.team-mode #podium {
+#hud.math-mode #left, #hud.team-mode #right, #hud:is(.team-mode, .math-mode) #podium {
   --line-height: clamp(26px, 6vh, 46px);
   background: linear-gradient(150deg, #142e53eb, #081631e8);
   border-color: #c4e9ff66;
@@ -34,8 +35,8 @@
 }
 
 /* 같은 등수면 색과 크기도 같다. 여러 팀이 공동 입상해도 모든 팀을 보인다. */
-#hud.team-mode #podium { width: min(360px, 94vw); padding: 16px; }
-#hud.team-mode #podium h2 { color: #ffdf8b; font-weight: 900; letter-spacing: -.03em; }
+#hud:is(.team-mode, .math-mode) #podium { width: min(360px, 94vw); padding: 16px; }
+#hud:is(.team-mode, .math-mode) #podium h2 { color: #ffdf8b; font-weight: 900; letter-spacing: -.03em; }
 .squad-results [data-rank="1"] { background: linear-gradient(105deg, #ffc44733, #ffc44712); box-shadow: inset 0 0 0 1px #ffd36b88; }
 .squad-results [data-rank="2"] .place { background: #d7e3f3; color: #26334a; }
 .squad-results [data-rank="3"] .place { background: #edb38c; color: #422314; }
@@ -65,18 +66,69 @@
   #teams .squad-row small { display: none; }
   #teams .squad-row strong, #teams .squad-row b { font-size: 14px; }
   #teams .squad-row i { height: 2px; }
-  #hud.team-mode #podium { right: 3vw; bottom: 130px; padding: 10px; --line-height: clamp(22px, 5vh, 40px); }
-  #hud.team-mode #podium h2 { margin-bottom: 6px; font-size: 18px; }
-  #hud.team-mode #podium p { margin-top: 6px; }
+  #hud:is(.team-mode, .math-mode) #podium { right: 3vw; bottom: 130px; padding: 10px; --line-height: clamp(22px, 5vh, 40px); }
+  #hud:is(.team-mode, .math-mode) #podium h2 { margin-bottom: 6px; font-size: 18px; }
+  #hud:is(.team-mode, .math-mode) #podium p { margin-top: 6px; }
   .squad-results b { font-size: 17px; }
 }
 @media (max-height: 540px) {
-  #hud.team-mode #podium { top: 8px; bottom: auto; padding: 6px; width: min(310px, 94vw); }
-  #hud.team-mode #podium p { display: none; }
+  #hud:is(.team-mode, .math-mode) #podium { top: 8px; bottom: auto; padding: 6px; width: min(310px, 94vw); }
+  #hud:is(.team-mode, .math-mode) #podium p { display: none; }
   #hud.team-mode #teams, .squad-results { gap: 2px; }
   .squad-row .place { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .squad-row i { transition: none; }
-  #hud.team-mode #timer.hot { animation: none; }
+  #hud:is(.team-mode, .math-mode) #timer.hot { animation: none; }
+}
+
+/* 수학 레이스: 시계·정답 수는 멀리서도 읽히게, 연속 정답은 별도 배지로. */
+#hud.math-mode #top { background: linear-gradient(145deg, #163c63eb, #0c1e40e6); }
+#hud.math-mode #title, #hud.math-mode #left h3 { letter-spacing: .08em; color: #c9edff; opacity: 1; }
+#hud.math-mode #timerBar { background: linear-gradient(90deg, #56a2ff, #6ef4ce); border-radius: inherit; }
+#hud.math-mode #timer.hot + #timerTrack #timerBar { background: #ff6472; }
+#hud.math-mode #left { width: clamp(300px, 25vw, 350px); padding: 12px; --row-step: clamp(34px, 5vh, 43px); }
+#hud.math-mode #left h3 { margin: 2px 0 10px 5px; }
+#hud.math-mode .row {
+  height: var(--row-step); gap: 6px; white-space: nowrap; padding: 0 8px 3px 4px;
+  border-bottom: 3px solid transparent; background-clip: padding-box; transition: transform .35s ease-out, background-color .25s;
+}
+#hud.math-mode .rk { width: 52px; font-size: 12px; color: #d0e0fa; }
+#hud.math-mode .row[data-rank="1"] .rk { color: var(--gold); }
+#hud.math-mode .dot { box-shadow: none; flex: none; }
+#hud.math-mode :is(.nm, .squad-results strong) { overflow: hidden; text-overflow: ellipsis; }
+#hud.math-mode .m { opacity: 1; font-size: 17px; font-weight: 900; }
+#hud.math-mode .row.glow { background-color: #58e5cf30; }
+#hud.math-mode .streak { font-weight: 850; font-size: 11px; padding: 2px 5px; border-radius: 6px; background: #83d9ff; color: #082849; }
+#hud.math-mode .streak:empty { display: none; }
+#hud.math-mode .streak[data-tier="5"] { background: #ffda77; }
+#hud.math-mode .streak:is([data-tier="10"], [data-tier="15"]) { background: linear-gradient(115deg, #ffb8dc, #ffe789, #73f1eb); }
+#hud.math-mode .streak[data-tier="15"]::before { content: '✦ '; }
+#hud.math-mode[data-state="finish"] #left { opacity: 0; }
+#hud.math-mode #podium:not(.show) { visibility: hidden; }
+#hud.math-mode .squad-results { max-height: calc(100dvh - 248px); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
+#hud.math-mode .squad-results strong { text-align: left; }
+#hud.math-mode .squad-results b { flex: none; }
+@media (max-width: 910px), (max-height: 540px) {
+  #hud.math-mode:not(.team-mode) #top { left: auto; right: 10px; top: 10px; transform: none; min-width: 0; padding: 8px 10px; }
+  #hud.math-mode #timer { font-size: 34px; }
+  #hud.math-mode :is(#title, #stateLabel) { font-size: 11px; letter-spacing: 0; }
+  #hud.math-mode #left { left: 10px; top: 10px; width: min(242px, 61vw); padding: 6px; --row-step: clamp(22px, 6vh, 32px); }
+  #hud.math-mode #left h3 { margin: 0 0 4px; text-align: center; }
+  #hud.math-mode .row { gap: 4px; font-size: 13px; padding: 0 4px; border-bottom-width: 2px; }
+  #hud.math-mode .row .rk { width: 46px; font-size: 11px; }
+  #hud.math-mode .row .m { font-size: 14px; }
+  #hud.math-mode .row .dot { width: 7px; height: 7px; }
+}
+@media (max-width: 500px) {
+  #hud.math-mode #top { padding: 7px; }
+  #hud.math-mode #title, #hud.math-mode .streak { display: none; }
+  #hud.math-mode #stateLabel { font-size: 10px; max-width: 86px; word-break: keep-all; }
+}
+@media (max-height: 540px) {
+  #hud.math-mode .squad-results { max-height: calc(100dvh - 152px); }
+  #hud.math-mode #podium { --line-height: clamp(24px, 6vh, 32px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud.math-mode :is(.row, #podium) { transition: none; }
 }

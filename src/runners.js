@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MathFX } from './mathfx.js';
 import { NameAtlas, buildHeadTags, buildBibMaterial } from './nametags.js';
 
 // 기본 도형만으로 만든 러너. 부위별 InstancedMesh에 매 프레임 관절 행렬을 계산해 넣는다.
@@ -93,6 +94,7 @@ export class Runners {
     this.count = count;
     this.group = new THREE.Group();
     this.group.name = 'runners';
+    this.reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const std = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0, ...opts });
     const mk = (geo, mat, n) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -234,12 +236,15 @@ export class Runners {
   update(list, time, camPos = null) {
     const { _root, _a, _b, _c, _t, _r, _m, _v, _q, _s } = this;
     const n = Math.min(list.length, this.count);
+    if (this.mathFX) this.mathFX.mesh.count = 0;
     for (let i = 0; i < n; i++) {
       const r = list[i];
       const run = r.pose === 'run' ? Math.min(1, r.speed / 6) : 0;
       const ph = r.phase;
       const stride = Math.sin(ph), lift = Math.cos(ph);
-      const bob = run * (0.082 * stride * stride - 0.016) + (r.pose === 'win' ? 0.12 * Math.abs(Math.sin(time * 5)) : 0);
+      // 정답 사이 준비 자세에서는 발을 움직이지 않고 가볍게 숨을 고른다.
+      const breath = r.pose === 'ready' && r.localSteps > 0 && !this.reduced ? 0.016 * Math.sin(time * 3 + i) : 0;
+      const bob = breath + run * (0.082 * stride * stride - 0.016) + (r.pose === 'win' ? 0.12 * Math.abs(Math.sin(time * 5)) : 0);
       const lean = r.pose === 'ready' ? 0.35 : run * ((r.pulling ? 0.35 : 0.16) + Math.min(0.12, r.speed * 0.006));
 
       // 루트: 위치 → 방향 → 상하 흔들림 → 기울기
@@ -250,6 +255,15 @@ export class Runners {
         const dx = r.x - camPos.x, dy = r.y + 1 - camPos.y, dz = r.z - camPos.z;
         const hide = THREE.MathUtils.smoothstep(Math.hypot(dx, dy, dz), 1.2, 2.4);
         if (hide < 1) _root.scale(_v.set(hide + 1e-3, hide + 1e-3, hide + 1e-3));
+      }
+
+      // boost는 수학 정답에서만 올라간다. 일반 경기에서는 GPU 버퍼도 만들지 않는다.
+      if (r.boost > 0 && !this.reduced && (r.pose === 'run' || r.pose === 'ready')) {
+        if (!this.mathFX) {
+          this.mathFX = new MathFX(this.count);
+          this.group.add(this.mathFX.mesh);
+        }
+        this.mathFX.add(_root, r, i);
       }
 
       // 골반
@@ -354,6 +368,7 @@ export class Runners {
       _m.compose(_v, _q.identity(), _s.set(ringScale, 1, ringScale));
       this.ring.setMatrixAt(i, _m);
     }
+    this.mathFX?.flush();
     this.mood.needsUpdate = true;
     const parts = this.group.children;
     for (let i = 0; i < parts.length; i++) parts[i].instanceMatrix.needsUpdate = true;

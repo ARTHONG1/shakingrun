@@ -111,10 +111,12 @@
   #lobby.fold .lbR, #lobby.fold #lbUrl { display: none; }
   #lobby.fold #lbQr { width: 120px; }
   #lobby[hidden], #lobby.choosing :is(.lbL,.lbR), #btnItems[hidden] { display:none; }
-  #lobby.choosing { display:block; width:min(520px,94vw); transform:translate(-50%,-50%); padding:28px; }
+  #lobby.choosing { display:block; width:min(664px,96vw); max-height:calc(100dvh - 20px); transform:translate(-50%,-50%); padding:clamp(14px,3vw,28px);
+    background:linear-gradient(135deg,#193760ed,#0b1b3af5); border-color:#ceeaff66; word-break:keep-all; overflow-wrap:anywhere; }
+  #lobby.choosing :focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
   #modePicker { text-align:center; }
   #modePicker h2 { margin:0 0 20px; font-size:24px; }
-  #modePicker .choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  #modePicker .choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
   #modePicker button { background:#122648cc; border:2px solid #ffffff36; color:white; font:inherit; font-weight:800; cursor:pointer; border-radius:16px; padding:16px 5px; }
   #modePicker button:hover { border-color:#fff9; }
   #modePicker button[aria-pressed=true] { background:#205690; border-color:#95e6ff; }
@@ -123,11 +125,28 @@
   #modePicker label { margin-top:16px; font-weight:700; }
   #modePicker label:not([hidden]) { display:block; }
   #lbTeams { border-radius:8px; padding:6px 12px; font:inherit; margin-left:10px; background:#edfaff; color:#142744; }
-  #modePicker #lbConfirm { width:100%; margin-top:20px; color:#291909; background:linear-gradient(#ffe9a9,#ffbd52); border:none; }
+  #modePicker #lbMath small { color:#99f5df; }
+  #modePicker #lbConfirm, #mathPicker #mathConfirm { color:#291909; background:linear-gradient(#ffe9a9,#ffbd52); border:none; }
+  #modePicker #lbConfirm { width:100%; margin-top:20px; }
+  #lobby.choosing :is(#lbConfirm,#mathConfirm):enabled:hover { filter:brightness(1.08); }
+  @media(max-width:530px) {
+    #modePicker .choices { grid-template-columns:1fr; gap:8px; }
+    #modePicker .choices button { display:grid; grid-template-columns:32% 1fr; text-align:left; align-items:center; padding:11px 5px; }
+    #modePicker svg { grid-row:span 2; height:46px; margin:0; }
+    #modePicker small { margin-top:2px; }
+  }
+  @media(max-height:460px) {
+    #modePicker h2 { margin-bottom:10px; font-size:20px; }
+    #modePicker svg { height:38px; }
+    #modePicker button { padding:8px 4px; }
+    #modePicker label, #modePicker #lbConfirm { margin-top:10px; }
+  }
   #lbMode { color:#ffe7a9; font-weight:800; }
   #btnStart:disabled { opacity:.5; cursor:default; }
-  #hud:has(#lobby.choosing) :is(#bottom,#shotLabel,#stateLabel) { display:none; }
-  #lobby:not(.fold) { max-height:calc(100dvh - 156px); overflow:auto; }
+  #hud:has(#lobby.choosing) :is(#top,#bottom,#shotLabel,#left,#right,#stats),
+  #hud:has(#btnItems[hidden]) :is(#itemLegend,#santaBanner,#itemFeed) { display:none; }
+  #lobby:not(.fold) { overflow:auto; }
+  #lobby:not(.fold,.choosing) { max-height:calc(100dvh - 156px); }
   @media(max-width:630px){ #lobby:not(.fold) { grid-template-columns:1fr; gap:8px; padding:14px; text-align:center; } #lbQr { margin:auto; width:135px !important; } .lbBar { justify-content:center; } }
   .lbL { text-align: center; }
   #lbQr { width: 220px; image-rendering: pixelated; border-radius: 12px; display: block; }
@@ -254,11 +273,26 @@
       <div class="choices">
         <button id="lbSolo" aria-pressed="true">
           <svg viewBox="0 0 90 60" aria-hidden="true" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 55H73M8 33H21M14 23H24" stroke="#95dcff" stroke-width="3"/><circle cx="54" cy="9" r="7" fill="#ffda87" stroke="none"/><path d="M29 28L37 18L48 21L40 35L53 40L57 50M40 35L31 46L18 44M48 21L59 28L69 20"/></svg>
-          개인전<small>각자 달리기</small>
+          개인전<small>각자 흔들어 달리기</small>
         </button>
         <button id="lbTeam" aria-pressed="false">
           <svg viewBox="0 0 90 60" aria-hidden="true" stroke-linejoin="round"><path fill="#39c297" d="M15 10H41V31H15Z"/><path fill="#ffca5b" d="M24 10H31V31H24ZM15 17H41V22H15Z"/><path fill="#f34d60" d="M5 22Q13 34 40 29L65 26L72 17L79 22L67 42H14Z"/><path fill="none" stroke="#ffdf98" stroke-linecap="round" stroke-width="4" d="M9 51H68Q79 51 81 41M21 42V50M57 42V50"/><path fill="none" stroke="#ffca5b" stroke-width="4" d="M28 10Q11 3 21 3Q27 3 28 10Q38 -2 39 6Q38 10 28 10"/></svg>
-          팀전<small>함께 선물 썰매 끌기</small>
+          팀전<small>흔들어 선물 썰매 끌기</small>
+        </button>
+        <button id="lbMath" aria-controls="mathPicker">
+          <svg viewBox="0 0 90 60" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <path d="M4 25H14M10 16H18M7 35H11M20 55H76" stroke="#95dcff" stroke-width="3"/>
+            <g transform="translate(25 6) skewX(-10)">
+              <rect width="48" height="43" rx="7" fill="#137869" stroke="#ffda87" stroke-width="4"/>
+              <path d="M8 13H18M13 8V18M29 13H39M9 26L17 34M17 26L9 34M29 27H39M29 33H39" stroke="white" stroke-width="3.6"/>
+            </g>
+            <g transform="translate(79 24) rotate(33)">
+              <rect x="-4" y="-4" width="8" height="29" rx="2" fill="#ff6376"/>
+              <path d="M-4 3H4V23L0 30L-4 23Z" fill="#ffbf49"/><path d="M-4 23H4L0 30Z" fill="#fff3ce"/>
+              <path d="M-4 3H4" stroke="#fff" stroke-width="3"/>
+            </g>
+          </svg>
+          수학 레이스<small>문제 풀며 달리기 →</small>
         </button>
       </div>
       <label id="lbTeamOptions" hidden>팀 수<select id="lbTeams"><option value="2">2팀</option><option value="3">3팀</option><option value="4">4팀</option><option value="5">5팀</option><option value="6">6팀</option><option value="7">7팀</option><option value="8">8팀</option></select>
@@ -266,12 +300,55 @@
       </label>
       <button id="lbConfirm">학생 초대하기</button>
     </section>
+    <section id="mathPicker" hidden aria-labelledby="mathTitle">
+      <header>
+        <button id="mathBack">← 뒤로</button>
+        <h2 id="mathTitle" tabindex="-1">수학 레이스</h2>
+        <span>흔들지 않고 정답을 맞혀 달려요.</span>
+      </header>
+      <div class="mathBody">
+        <div class="mathRange">
+          <div id="mathGrades" role="group" aria-label="학년"></div>
+          <div class="mathBar">
+            <strong>문제 유형 <small>여러 개 선택 가능</small></strong>
+            <button id="mathAll">전체 섞기</button>
+          </div>
+          <div id="mathGroups"></div>
+        </div>
+        <div class="mathOptions">
+          <div id="mathTableOptions" role="group" aria-labelledby="mathTableLabel" hidden>
+            <div class="mathBar"><strong id="mathTableLabel">구구단</strong><button id="mathAllTables">모든 단</button></div>
+            <div id="mathTables"></div>
+          </div>
+          <div role="group" aria-labelledby="mathLevelLabel">
+            <strong id="mathLevelLabel">난이도</strong>
+            <div id="mathLevels"></div>
+          </div>
+          <div role="group" aria-labelledby="mathTimeLabel">
+            <strong id="mathTimeLabel">경기 시간</strong>
+            <div id="mathTimes"></div>
+          </div>
+          <div role="group" aria-labelledby="mathPlayLabel">
+            <strong id="mathPlayLabel">경기 방식</strong>
+            <div id="mathPlay">
+              <button id="mathSolo">개인전</button>
+              <button id="mathTeam" aria-controls="mathTeams">팀전</button>
+              <select id="mathTeams" aria-label="수학 팀 수" hidden></select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <span id="mathStatus" role="status"></span>
+        <button id="mathConfirm" disabled>학생 초대하기</button>
+      </footer>
+    </section>
     <div class="lbL">
       <button id="lbGuide" aria-haspopup="dialog" aria-controls="resources"><svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg>수업 안내</button>
       <canvas id="lbQr"></canvas><button id="lbUrl" title="학생 초대 링크 복사"></button></div>
     <div class="lbR">
       <h2><span id="lbName"></span>방 번호</h2>
-      <div id="lbCode">----</div>
+      <div id="lbCode" tabindex="-1">----</div>
       <div class="lbBar"><span id="lbCount">0명</span><span id="lbNet" class="wait">연결 중…</span>
         <span id="lbMode"></span><button id="lbEdit">모드 변경</button>
         <button id="lbNew">방 종료</button><button id="lbFold">접기</button></div>
@@ -293,7 +370,7 @@
       <span><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이</span>
     </button>
     <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
-    <p class="tagline">휴대폰을 흔들어 달리는 우리 반 설원 레이스</p>
+    <p class="tagline">흔들거나 수학 문제를 풀며 달리는 우리 반 설원 레이스</p>
     <section class="welcome" aria-label="게임 시작">
       <form id="createForm">
         <input id="roomName" aria-label="방 이름 (선택)" maxlength="16" autocomplete="off" placeholder="방 이름 (선택)  ·  예: 3학년 2반" />
@@ -305,7 +382,7 @@
       <div id="homeStatus" role="status"></div>
       <ol class="how">
         <li><svg viewBox="0 0 32 32"><path d="M3 11V3h8m10 0h8v8M3 21v8h8m10 0h8v-8M9 9h5v5H9zm9 0h5v5h-5zM9 18h5v5H9zm9 0h2v3h3v2"/></svg>QR로 입장</li>
-        <li><svg viewBox="0 0 32 32"><g class="phone"><rect x="9" y="3" rx="3" width="14" height="26"/><path d="M15 25h2M5 10q-3 6 0 12m22-12q3 6 0 12"/></g></svg>제자리에서 흔들기</li>
+        <li><svg viewBox="0 0 32 32"><g class="phone"><rect x="9" y="3" rx="3" width="14" height="26"/><path d="M15 25h2M5 10q-3 6 0 12m22-12q3 6 0 12"/></g></svg>흔들기 또는 수학</li>
         <li><svg viewBox="0 0 32 32"><path d="M4 12h24v5H4zM6 17v11h20V17M16 12v16m0-16C2 13 6-4 16 12c10-16 14 1 0 0Z"/></svg>선물 눌러 쓰기</li>
       </ol>
     </section>
@@ -349,14 +426,20 @@
   <a href="https://classddok.com/" target="_blank" rel="noopener noreferrer">
     <svg class="piIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M7 21H17M9 8L15 11L9 14Z"/></svg><span>클래스똑딱<small>수업에 쓸 프로그램과 자료 찾기</small></span></a>
   <details><summary>쉐이킹런 수업 안내</summary>
-    <ol><li>선생님이 방을 만들고 개인전 또는 팀전을 골라요. 팀전은 2~8팀으로 나눌 수 있어요.</li>
-      <li>학생은 QR을 찍고 별명이나 번호로 입장해요. 센서 사용 요청이 뜨면 허용해요.</li>
-      <li>서로 간격을 두고 출발 신호에 맞춰 두 손으로 휴대폰을 잡고 제자리에서 가볍게 흔들어요.</li>
-      <li>팀전에서는 입장할 때 팀을 선택해요. 팀원들의 걸음 수를 더해 선물 썰매를 끌어요. 아이템과 피버는 없어요.</li>
-      <li>개인전에서 아이템을 켜면 선물을 받으면 잠깐 멈춰 화면의 아이템 버튼을 눌러요. 마지막 10초는 점수가 두 배예요.</li></ol>
+    <ol><li>선생님이 방을 만들고 흔들기 개인전·팀전 또는 수학 레이스를 골라요. 팀전은 2~8팀으로 나눠요.</li>
+      <li>‘학생 초대하기’를 누르면 QR과 방 번호가 나와요. 학생은 별명이나 번호로 입장하고, 팀전이면 팀도 골라요. 첫 학생이 들어오면 설정이 고정돼요.</li>
+      <li>흔들기 경기에서는 센서 사용을 허용해요. 서로 간격을 두고 출발 신호에 맞춰 두 손으로 휴대폰을 잡고 제자리에서 가볍게 흔들어요.</li>
+      <li>흔들기 팀전에서는 팀원들의 걸음 수를 더해 선물 썰매를 끌어요. 아이템과 피버는 없어요.</li>
+      <li>흔들기 개인전에서 아이템을 켰다면 선물을 받을 때 잠깐 멈춰 아이템 버튼을 눌러요. 마지막 10초는 점수가 두 배예요.</li></ol>
+  </details>
+  <details><summary>수학 레이스 수업 안내</summary>
+    <ol><li>1~6학년 중 한 학년을 골라요. 예시를 보고 문제 유형을 하나씩 고르거나 묶음 이름을 눌러 한꺼번에 골라요. ‘전체 섞기’로 그 학년의 모든 유형을 연습할 수도 있어요.</li>
+      <li>2·3학년 구구단은 2~9단 중 연습할 단을 여러 개 고를 수 있어요. 따로 고르지 않으면 모든 단이 나와요.</li>
+      <li>난이도(쉬움·보통·도전), 경기 시간(1·3·5분), 개인전 또는 팀전(2~8팀)을 정하고 학생을 초대해요.</li>
+      <li>출발하면 휴대폰에 나온 네 가지 보기 중 정답을 눌러 달려요. 휴대폰을 흔들지 않고, 아이템도 쓰지 않아요.</li></ol>
   </details>
   <details><summary>개인정보 및 저장 안내</summary>
-    <p>실명 대신 별명이나 번호를 사용하세요. 방 번호, 별명, 참가자 ID, 팀, 걸음 수와 게임 정보는 중계 서비스를 거쳐 전달되고 교사 화면에 명단과 순위가 표시됩니다. 가속도 원본은 휴대폰에서만 처리합니다.</p>
+    <p>실명 대신 별명이나 번호를 사용하세요. 방 번호, 별명, 참가자 ID, 팀, 걸음 수, 수학 답안과 게임 정보는 중계 서비스를 거쳐 전달되고 교사 화면에 명단과 순위가 표시됩니다. 가속도 원본은 휴대폰에서만 처리합니다.</p>
     <p>재접속을 위해 방과 참가 기록을 각 브라우저에 저장합니다. 공용 기기에서는 수업 뒤 방을 종료하고 사이트 데이터를 삭제하세요. 외부 자료는 새 탭에서 열리며 해당 사이트의 정책이 적용됩니다.</p>
   </details>
 </dialog>

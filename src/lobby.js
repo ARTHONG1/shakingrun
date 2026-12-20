@@ -1,6 +1,7 @@
 // 교사 대기실 패널: 방 번호·QR·입장 명단·팀 수·연결 상태. DOM과 캔버스로만 그린다.
 import { drawQR } from './net/qr.js';
 import { isRelay } from './net/proto.js';
+import { setupMath, mathLabel } from './mathpicker.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,13 +36,40 @@ export class Lobby {
     };
     $('lbSolo').onclick = () => pick(false);
     $('lbTeam').onclick = () => pick(true);
-    $('lbConfirm').onclick = () => room.setTeams($('lbTeamOptions').hidden ? 1 : +$('lbTeams').value);
+    const invite = (n, config) => {
+      if (!room.choosing || room.order.length) return;
+      if (config) room.setTeams(n, config);
+      else room.setTeams(n);
+      if (!room.choosing) {
+        this.el.scrollTop = 0;
+        $('lbCode').focus({ preventScroll: true });
+      }
+    };
+    $('lbConfirm').onclick = () => invite($('lbTeamOptions').hidden ? 1 : +$('lbTeams').value);
+    const math = $('mathPicker');
+    let ready = false;
+    const showMath = open => {
+      math.hidden = !open;
+      $('modePicker').hidden = open;
+      this.el.scrollTop = 0;
+      $(open ? 'mathTitle' : 'lbMath').focus({ preventScroll: true });
+    };
+    $('lbMath').onclick = () => {
+      if (!ready) { setupMath(room.math, room.teams, invite); ready = true; }
+      showMath(true);
+    };
+    $('mathBack').onclick = () => showMath(false);
+    math.onkeydown = e => {
+      if (e.key === 'Escape' && e.target !== $('mathTeams')) showMath(false);
+    };
     $('lbEdit').onclick = () => {
       if (room.order.length) return;
-      room.choosing = true; room.save(); pick(room.teams > 1); this.render();
+      room.choosing = true; room.save(); pick(!room.math && room.teams > 1); this.render();
+      this.el.scrollTop = 0;
+      $(room.math ? 'lbMath' : room.teams > 1 ? 'lbTeam' : 'lbSolo').focus();
     };
-    if (room.teams > 1) $('lbTeams').value = String(room.teams);
-    pick(room.teams > 1);
+    if (!room.math && room.teams > 1) $('lbTeams').value = String(room.teams);
+    pick(!room.math && room.teams > 1);
     $('lbNew').onclick = () => confirm('방을 종료하고 처음으로 돌아갈까요? 명단과 점수가 지워져요.') && room.newRoom();
     $('lbFold').onclick = () => this.el.classList.add('fold');
     $('lbQr').onclick = () => this.el.classList.remove('fold');
@@ -64,10 +92,12 @@ export class Lobby {
     const r = this.room, frag = document.createDocumentFragment();
     const team = this.sim.teamMode;
     this.el.classList.toggle('choosing', r.choosing);
-    $('modePicker').hidden = !r.choosing;
-    $('lbMode').textContent = team ? `팀전 · ${r.teams}팀` : '개인전';
+    if (!r.choosing) $('mathPicker').hidden = true;
+    $('modePicker').hidden = !r.choosing || !$('mathPicker').hidden;
+    const play = team ? `팀전 · ${r.teams}팀` : '개인전';
+    $('lbMode').textContent = r.math ? `수학 ${play} · ${mathLabel(r.math)}` : play;
     $('lbEdit').hidden = !!r.order.length;
-    $('btnItems').hidden = team || r.choosing;
+    $('btnItems').hidden = team || r.choosing || !!r.math;
     $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);
     const players = team ? [...this.sim.players].sort((a,b) => a.teamIdx - b.teamIdx) : this.sim.players;
     for (const p of players) {
@@ -83,6 +113,7 @@ export class Lobby {
     $('lbCount').textContent = `${this.sim.players.length}명`;
     $('lbHint').textContent = !players.length ? 'QR을 찍거나 방 번호를 입력해요' + (team ? ' · 입장할 때 팀을 선택해요' : ' · 별명이나 번호로 입장해요')
       : team && this.sim.squads.length < 2 ? '두 팀 이상 입장하면 출발할 수 있어요.'
+      : r.math ? '준비되면 ▶ 출발 · 흔들지 않고 휴대폰에서 정답을 골라요.'
       : '준비되면 ▶ 출발 · 학생 입장 후에는 모드가 고정돼요.';
     this.update(1);
   }
