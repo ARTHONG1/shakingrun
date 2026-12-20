@@ -23,19 +23,19 @@ const GodRayShader = {
     void main(){
       vec3 base = texture2D(tDiffuse, vUv).rgb;
       if (uSunVis <= 0.001) { gl_FragColor = vec4(base,1.0); return; }
-      vec2 d = (vUv - uSun) * (1.0/28.0) * 0.9;
+      vec2 d = (vUv - uSun) * (1.0/14.0) * 0.9;
       vec2 uv = vUv; float w = 1.0; vec3 acc = vec3(0.0);
       float dither = fract(sin(dot(vUv*913.0, vec2(12.9898,78.233))) * 43758.5453);
       uv -= d * dither;
-      for (int i = 0; i < 28; i++) {
+      for (int i = 0; i < 14; i++) {
         uv -= d;
         vec3 s = texture2D(tDiffuse, uv).rgb;
         acc += max(s - 1.1, 0.0) * w;   // 밝은 하늘·태양만 빛살로
-        w *= 0.955;
+        w *= 0.91;
       }
       vec2 q = (vUv - uSun); q.x *= uAspect;
       float fall = exp(-length(q) * 1.6);
-      gl_FragColor = vec4(base + acc * 0.05 * uSunVis * fall * vec3(1.0,0.75,0.45), 1.0);
+      gl_FragColor = vec4(base + acc * 0.079 * uSunVis * fall * vec3(1.0,0.75,0.45), 1.0);
     }`,
 };
 
@@ -45,16 +45,18 @@ const GradeShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uFever: { value: 0 },
+    uRush: { value: 0 },
     uAspect: { value: 1 },
   },
   vertexShader: GodRayShader.vertexShader,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uFever, uAspect;
+    uniform sampler2D tDiffuse; uniform float uTime, uFever, uAspect, uRush;
     varying vec2 vUv;
     void main(){
       vec2 c = vUv - 0.5;
       float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
-      float ca = 0.0018 + uFever * 0.004;
+      float rim = smoothstep(0.32,0.52,max(abs(c.x),abs(c.y)));
+      float ca = rim*(0.001 + uFever*0.0015);
       vec3 col;
       col.r = texture2D(tDiffuse, vUv + c * ca).r;
       col.g = texture2D(tDiffuse, vUv).g;
@@ -68,9 +70,17 @@ const GradeShader = {
       // 비네트
       col *= 1.0 - smoothstep(0.3, 1.2, r2) * (0.3 + uFever * 0.2);
       col += vec3(0.25, 0.04, 0.0) * uFever * smoothstep(0.3, 1.0, r2) * (0.6 + 0.4 * sin(uTime * 8.0));
+      // 피사체와 이름표는 선명하게 두고 가장자리에만 원근 방향으로 빛살을 흘린다.
+      if (uRush > 0.01 && rim > 0.0) {
+        vec2 q = c * vec2(uAspect,1.0);
+        float angle = atan(q.y,q.x);
+        float spoke = sin(angle*103.0 + 7.0*sin(angle*23.0));
+        float run = max(0.0,sin(length(q)*17.0-uTime*15.0+sin(angle*47.0)*5.0));
+        col += vec3(0.65,0.87,1.0)*smoothstep(0.94,1.0,spoke)*run*rim*uRush*0.24;
+      }
       // 필름 그레인
       float g = fract(sin(dot(vUv * vec2(1920.0,1080.0) + uTime * 61.0, vec2(12.9898,78.233))) * 43758.5453);
-      col += (g - 0.5) * 0.03 * smoothstep(0.0, 0.35, l);
+      col += (g - 0.5) * 0.016 * smoothstep(0.0, 0.35, l);
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`,
 };
@@ -97,25 +107,29 @@ export class Post {
   setSize(w, h, pr) {
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
+    this.bloom.setSize(Math.round(w*pr*0.65), Math.round(h*pr*0.65));
     this.god.uniforms.uAspect.value = w / h;
     this.grade.uniforms.uAspect.value = w / h;
   }
 
-  render(time, fever) {
+  render(time, fever, rush, dt) {
     const cam = this.camera;
     // 태양을 화면에 투영해 빛살 중심으로 사용
     const v = this._v.copy(SUN_DIR).multiplyScalar(3000).add(cam.position).project(cam);
     this.god.uniforms.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
+    const edge = Math.max(Math.abs(v.x), Math.abs(v.y));
     const facing = cam.getWorldDirection(this._v).dot(SUN_DIR);
+    this.god.enabled = facing > 0 && edge < 1.2;
     // 해를 거의 정면으로 보면 빛살이 화면 중앙을 하얗게 덮으므로 다시 약하게
     const glare = THREE.MathUtils.smoothstep(facing, 0.85, 0.97);
-    this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6);
+    this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6) * (1 - THREE.MathUtils.smoothstep(edge, 0.95, 1.2));
     // 해를 정면으로 보면 눈이 적응하듯 노출을 낮춘다
     const dip = THREE.MathUtils.smoothstep(facing, 0.6, 0.95);
-    this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - dip * 0.28 - glare * 0.14, 0.05);
+    this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - dip * 0.28 - glare * 0.14, 1-Math.exp(-4*dt));
     this.renderer.toneMappingExposure = this.exposure;
     this.grade.uniforms.uTime.value = time;
     this.grade.uniforms.uFever.value = fever;
+    this.grade.uniforms.uRush.value = rush;
     this.composer.render();
   }
 }

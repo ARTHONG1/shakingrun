@@ -150,7 +150,7 @@ export function snowHeight(x, z) {
   const r = 1 - Math.abs(noise2(wx * 0.0024, wz * 0.0024));
   const r2 = 1 - Math.abs(noise2(wx * 0.0061 + 3, wz * 0.0061 - 5));
   const far = smoothstep(420, 1250, Math.hypot(x / 1.35, z));
-  const mountain = far * (40 + 150 * r * r * r + 35 * r2 * r2 * r) ;
+  const mountain = far * (30 + 215 * r ** 4 + 65 * r2 * r2 * r);
   return 10 + roll + mountain + 1.2 * fbm(x * 0.035, z * 0.035, 2);
 }
 
@@ -183,12 +183,15 @@ float snowGlint(vec3 w, vec3 cam){
   vec3 v = normalize(w - cam);
   float phase = sHash(cell) * 40.0 + dot(v, vec3(23.0, 31.0, 17.0));
   float g = pow(max(sin(phase), 0.0), 60.0) * step(0.55, sHash(cell + 3.7));
-  return g * (1.0 - smoothstep(8.0, 70.0, length(w - cam)));
+  vec2 q = fract(w.xz * 7.0)-0.5;
+  return g * (1.0-smoothstep(0.0,0.16,dot(q,q))) * (1.0 - smoothstep(8.0, 48.0, length(w - cam)));
 }
 `;
 
 export function buildTerrain(track, heightFn) {
-  const SIZE = 3200, SEG = 480;
+  const SIZE = 3200, SEG = 288;
+  // 중앙 ±370m에는 5m 간격을 유지하고 산맥으로 갈수록 간격을 늘린다.
+  const stretch = x => 0.45*x + 0.55*x*(x / (SIZE/2))**4;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -197,9 +200,8 @@ export function buildTerrain(track, heightFn) {
   const low = new THREE.Color('#b9c7e6'), high = new THREE.Color('#f4f7ff'), rock = new THREE.Color('#5a5f78');
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const h = heightFn(x, z);
-    pos.setY(i, h);
+    const x = stretch(pos.getX(i)), z = stretch(pos.getZ(i));
+    pos.setXYZ(i, x, heightFn(x, z), z);
   }
   geo.computeVertexNormals();
   const nrm = geo.attributes.normal;
@@ -249,17 +251,19 @@ export function buildTerrain(track, heightFn) {
 /** 경주로 리본 메시. aTrack = (가로 m, 진행 s m) */
 export function buildTrackMesh(track) {
   const half = TRACK_WIDTH / 2 + SHOULDER;
-  const across = 12;
-  const along = 2400;
+  const offsets = [-half,-11,-9.5,-8.8,-8,-4,0,4,8,8.8,9.5,11,half];
+  const across = offsets.length-1;
+  const along = 1800;
   const verts = [], attr = [], idx = [];
   const p = new THREE.Vector3(), t = new THREE.Vector3(), r = new THREE.Vector3();
   for (let i = 0; i <= along; i++) {
     const s = (i / along) * track.length;
     track.sample(s, p, t, r);
     for (let j = 0; j <= across; j++) {
-      const lat = lerp(-half, half, j / across);
-      const edge = smoothstep(TRACK_WIDTH / 2, half, Math.abs(lat));
-      verts.push(p.x + r.x * lat, p.y + 0.1 * edge * edge + 0.02, p.z + r.z * lat);
+      const lat = offsets[j];
+      const edge = smoothstep(8,9.6,Math.abs(lat)) * (1-smoothstep(9.6,half,Math.abs(lat)));
+      const drift = 0.36 + 0.2 * noise2(s*0.25,lat*0.35);
+      verts.push(p.x + r.x * lat, p.y + drift * edge + 0.02, p.z + r.z * lat);
       attr.push(lat, s);
     }
   }
@@ -294,28 +298,46 @@ export function buildTrackMesh(track) {
         float rut = 0.0;
         for (int k = -2; k <= 2; k++) {
           float lx = float(k) * 2.9 + sin(s * 0.05 + float(k)) * 0.4;
-          rut += smoothstep(0.35, 0.0, abs(lat - lx));
+          rut += 1.0-smoothstep(0.0,0.35,abs(lat-lx));
         }
         c *= 1.0 - 0.08 * rut * step(al, ${W2} - 1.0);
+        // 스키장 정설차가 남기는 잔골. 원거리에서 모아레가 생기기 전에 제거한다.
+        float groove = lat*48.0 + sin(s*0.4)*0.8;
+        float detail = 1.0-smoothstep(0.6,3.0,fwidth(groove));
+        c *= 1.0 + 0.044*cos(groove)*detail;
+        c = mix(c,vec3(0.27,0.56,0.82),smoothstep(5.7,7.6,al)*0.46);
         // 가장자리: 빨강·흰색 사탕지팡이 줄무늬
         float edgeD = abs(al - (${W2} - 0.4));
-        float line = smoothstep(0.05, 0.0, edgeD - 0.22);
+        float line = 1.0-smoothstep(0.22,0.27,edgeD);
         float candy = step(0.5, fract((s + lat * 0.6) / 1.6));
         vec3 lineC = mix(vec3(0.85, 0.06, 0.1), vec3(0.98, 0.97, 0.95), candy);
         // 100m마다 초록 가로 표시선
         float sm = mod(s, 100.0);
-        float mark = smoothstep(0.04, 0.0, abs(sm - 50.0) - 0.14) * step(al, ${W2} - 0.7);
+        float mark = (1.0-smoothstep(0.14,0.18,abs(sm - 50.0))) * step(al, ${W2} - 0.7);
         c = mix(c, vec3(0.1, 0.55, 0.28), mark * 0.85);
+        // 청록색 방향 화살표 두 개와 금색 띠
+        float x = abs(al-6.62);
+        float arrow = abs(abs(mod(s + 0.88*x, 9.0)-4.5)-0.39);
+        float aa = clamp(fwidth(s),0.025,0.18);
+        float chevron = (1.0-smoothstep(0.09,0.09+aa,arrow))*(1.0-smoothstep(0.41,0.46,x));
+        c = mix(c,vec3(0.025,0.55,0.68),chevron*0.85);
+        c = mix(c,vec3(1.0,0.55,0.12),1.0-smoothstep(0.04,0.085,abs(al-7.19)));
         c = mix(c, lineC, line);
         // 출발·결승 체크무늬(빨강·흰색)
-        float fin = step(mod(s + 0.5, ${L}), 2.4);
+        float fin = max(step(mod(s + 0.5, ${L}), 2.4), step(abs(s-31.2),0.8));
         float chk = mod(floor(lat / 0.8) + floor(s / 0.8), 2.0);
         c = mix(c, mix(vec3(0.75, 0.04, 0.08), vec3(0.97), chk), fin * step(al, ${W2} - 0.1));
         // 갓길은 폭신한 눈둑
         c = mix(c, vec3(0.93, 0.95, 1.0) * (0.95 + 0.06 * g), smoothstep(${W2} + 0.2, ${HALF}, al));
+        float bank = smoothstep(8.0,8.9,al)*(1.0-smoothstep(9.0,10.5,al));
+        c = mix(c,vec3(0.47,0.68,0.94),0.45*bank);
         diffuseColor.rgb = c;
       }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float lateral = abs(vTrack.x)-9.9;
+        float pool = exp(-0.36*lateral*lateral);
+        vec3 tint = mix(vec3(0.08,0.31,0.52),vec3(0.72,0.22,0.05),0.5+0.5*cos(1.92*vTrack.y));
+        totalEmissiveRadiance += tint * pool * (0.28+0.16*cos(vTrack.y*4.83));
         totalEmissiveRadiance += vec3(1.4, 1.5, 1.8) * snowGlint(vTrackW, cameraPosition) * 0.7;`);
   };
   const mesh = new THREE.Mesh(geo, mat);

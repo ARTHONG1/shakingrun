@@ -154,7 +154,7 @@ function buildSleigh() {
   const pom = mesh(new THREE.SphereGeometry(0.1, 10, 8), white, 0, 1.9, -0.3);
   santa.add(torso, belt, buckle, trim, head, beard, mus, nose, hat, brim, pom);
   for (const x of [-1, 1]) {
-    for (const ey of [-1, 1]) santa.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), black, x * 0.1, 1.33, 0.29 + ey * 0));
+    santa.add(mesh(new THREE.SphereGeometry(0.035, 8, 6), black, x * 0.1, 1.33, 0.29));
     const arm = mesh(new THREE.CapsuleGeometry(0.1, 0.45, 4, 8), red, x * 0.5, 0.75, 0.3); arm.rotation.set(-1.1, 0, -x * 0.25); santa.add(arm);
     santa.add(mesh(new THREE.SphereGeometry(0.1, 8, 6), white, x * 0.42, 0.62, 0.6));
   }
@@ -198,7 +198,8 @@ class Popups {
     this.list = Array.from({ length: n }, () => {
       const c = document.createElement('canvas'); c.width = 384; c.height = 128;
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+      // 카메라를 향하는 글자는 지형용 안개 셰이더의 transformed 좌표를 쓰지 않는다.
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false, transparent: true, depthTest: false, depthWrite: false }));
       s.renderOrder = 10; s.visible = false; this.group.add(s);
       return { s, c, tex, age: 1, p: null };
     });
@@ -242,7 +243,7 @@ export class ItemFX {
     this.rnd = mulberry32(77);
     this.time = 0;
 
-    // 선물 상자: 0..max-1 = 떨어지는 선물, max..2max-1 = 머리 위에 들고 있는 선물
+    // 선물 상자: 낙하 중인 선물과 보유 중인 선물을 연속으로 채울 공간
     const { box, ribbon } = giftGeos();
     const mk = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); return m; };
     this.box = mk(box, std('#ffffff', 0.35, { roughness: 0.4 }), max * 2);
@@ -288,22 +289,20 @@ export class ItemFX {
     // 눈덩이
     this.balls = mk(new THREE.IcosahedronGeometry(0.3, 2), std('#f4f8ff', 0.5, { roughness: 0.8 }), 16);
     this.shots = []; // {from,to,t,dur,res,item}
-    this.falls = []; // {id,item,t,from:Vector3,slot}
+    this.falls = []; // {id,item,t,from:Vector3}
     this.swirls = []; // {p,until,c}
     this.santaT = -1;
     this.base = new THREE.Vector3(); this.fwd = new THREE.Vector3(0, 0, 1); this.right = new THREE.Vector3(1, 0, 0);
     this.sleighPos = new THREE.Vector3(); this.prevPos = new THREE.Vector3();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Vector3();
-    this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.batches = [this.box, this.ribbon, this.aura, this.shield, this.balls];
     director.fx = { sleigh: this.sleighPos, down: 0 };
     this.hideAll();
   }
   setScale(v) { this.sparks.mat.uniforms.uScale.value = v; }
   hideAll() {
-    for (const m of [this.box, this.ribbon]) for (let i = 0; i < this.max * 2; i++) m.setMatrixAt(i, this.zero);
-    for (const m of [this.aura, this.shield]) for (let i = 0; i < this.max; i++) m.setMatrixAt(i, this.zero);
-    for (let i = 0; i < 16; i++) this.balls.setMatrixAt(i, this.zero);
+    for (const mesh of this.batches) mesh.count = 0;
   }
   byId(id) { return this.sim.players.find((p) => p.id === id); }
 
@@ -319,7 +318,7 @@ export class ItemFX {
       this.sleigh.updateMatrixWorld();
       ev.gifts.forEach((g, k) => {
         const from = this.sleighPos.clone().add(this._v.set((this.rnd() - 0.5) * 3, -1 + this.rnd(), (this.rnd() - 0.5) * 3));
-        this.falls.push({ id: g.id, item: g.item, t: -k * 0.05, from, slot: k % this.max, color: GIFT_COLORS[k % GIFT_COLORS.length], spin: this.rnd() * 6 });
+        this.falls.push({ id: g.id, item: g.item, t: -k * 0.05, from, color: GIFT_COLORS[k % GIFT_COLORS.length], spin: this.rnd() * 6 });
         this.sparks.burst(from.x, from.y, from.z, GIFT_COLORS[k % GIFT_COLORS.length], 6, 2, 0.6, 1);
       });
     } else if (ev.type === 'gift') {
@@ -355,7 +354,10 @@ export class ItemFX {
     const { sim, items, sparks, _m, _q, _e, _v, _s, _c } = this;
     this.auraU.uTime.value = time;
     if (this.timers?.length) this.timers = this.timers.filter((x) => ((x.t -= dt) > 0 ? true : (x.fn(), false)));
-    if (sim.state !== 'race' && this.santaT >= 0 && sim.state !== 'finish') this.santaT = -1;
+    if (sim.state !== 'race' && sim.state !== 'finish') {
+      this.santaT = -1; this.sleigh.visible = false;
+      this.falls.length = this.shots.length = this.swirls.length = 0;
+    }
 
     // --- 산타 썰매 비행: 앞쪽 하늘에서 다가와 무리 위를 지나며 선물을 놓고 뒤로 사라진다
     if (this.santaT >= 0) {
@@ -400,7 +402,8 @@ export class ItemFX {
 
     // --- 떨어지는 선물: 썰매에서 받을 친구 머리 위로 포물선
     const fallT = LAND - RELEASE;
-    for (let k = 0; k < this.max; k++) { this.box.setMatrixAt(k, this.zero); this.ribbon.setMatrixAt(k, this.zero); }
+    // 실제로 보이는 효과만 버퍼 앞에 모은다. 숨겨진 슬롯은 GPU에 제출하지 않는다.
+    this.hideAll();
     this.falls = this.falls.filter((f) => {
       f.t += dt;
       const p = this.byId(f.id);
@@ -414,56 +417,56 @@ export class ItemFX {
       const sc = 0.55 + 0.15 * Math.sin(a * 20);
       _q.setFromEuler(_e.set(f.spin + time * 3, f.spin * 2 + time * 4, 0.3));
       _m.compose(_v, _q, _s.setScalar(sc));
-      this.box.setMatrixAt(f.slot, _m); this.ribbon.setMatrixAt(f.slot, _m); this.box.setColorAt(f.slot, f.color);
+      const slot = this.box.count++;
+      this.box.setMatrixAt(slot, _m); this.ribbon.setMatrixAt(slot, _m); this.box.setColorAt(slot, f.color);
       if (this.rnd() < 0.7) sparks.emit(_v.x, _v.y, _v.z, 0, 0.3, 0, this.rnd() < 0.5 ? f.color : _c.set('#ffffff'), 0.45, 0.6, 0);
       return true;
     });
 
     // --- 선수별: 머리 위 선물, 효과 오라, 사탕 방패
     const n = Math.min(sim.players.length, this.max);
-    for (let i = 0; i < this.max; i++) {
+    for (let i = 0; i < n; i++) {
       const p = sim.players[i];
-      const it = i < n ? items.held(p.id) : 0, fl = i < n ? items.flags(p.id) : 0;
-      const slot = this.max + i;
+      const it = items.held(p.id), fl = items.flags(p.id);
       if (it && sim.state === 'race') {
+        const slot = this.box.count++;
         _v.set(p.x, p.y + 2.75 + Math.sin(time * 3 + i) * 0.08, p.z);
         _q.setFromEuler(_e.set(0.25, time * 1.8 + i, 0.15));
         _m.compose(_v, _q, _s.setScalar(0.42));
         this.box.setMatrixAt(slot, _m); this.ribbon.setMatrixAt(slot, _m);
         this.box.setColorAt(slot, _c.set(ITEMS[it].c));
-      } else { this.box.setMatrixAt(slot, this.zero); this.ribbon.setMatrixAt(slot, this.zero); }
+      }
 
       let col = null;
       if (fl & FX.star) col = _c.setHSL((time * 0.6 + i * 0.1) % 1, 0.9, 0.6);
       else if (fl & FX.slow) col = _c.set('#7cc8ff');
       else if (fl & FX.boost) col = _c.set('#ff5a3c');
-      if (col && i < n) {
+      if (col) {
         _m.compose(_v.set(p.x, p.y, p.z), _q.identity(), _s.set(1, 0.9 + Math.sin(time * 6) * 0.06, 1));
-        this.aura.setMatrixAt(i, _m); this.aura.setColorAt(i, col);
+        this.aura.setMatrixAt(this.aura.count, _m); this.aura.setColorAt(this.aura.count++, col);
         const r = this.rnd();
         if (fl & FX.slow && r < dt * 30) sparks.emit(p.x + (this.rnd() - 0.5) * 1.4, p.y + 2.4, p.z + (this.rnd() - 0.5) * 1.4, 0, -0.6, 0, _c.set('#e8f6ff'), 0.35, 1.2, 0.5);
         if (fl & (FX.boost | FX.star) && r < dt * 40) {
           const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
           sparks.emit(p.x - sy * 0.4 + (this.rnd() - 0.5) * 0.5, p.y + 0.4 + this.rnd() * 1.2, p.z - cy * 0.4, -sy * 2, 0.4, -cy * 2, fl & FX.star ? _c.setHSL(this.rnd(), 0.9, 0.65) : _c.set(this.rnd() < 0.5 ? '#ff4030' : '#ffd36b'), 0.45, 0.8, 0.5);
         }
-      } else this.aura.setMatrixAt(i, this.zero);
+      }
 
-      if (fl & FX.shield && i < n) {
+      if (fl & FX.shield) {
         _q.setFromEuler(_e.set(Math.sin(time * 2 + i) * 0.25, time * 2.5, Math.cos(time * 2 + i) * 0.2));
         _m.compose(_v.set(p.x, p.y + 1.05 + Math.sin(time * 3 + i) * 0.1, p.z), _q, _s.setScalar(1));
-        this.shield.setMatrixAt(i, _m);
-      } else this.shield.setMatrixAt(i, this.zero);
+        this.shield.setMatrixAt(this.shield.count++, _m);
+      }
     }
 
     // --- 눈덩이: 던진 친구 손에서 맞을 친구에게 포물선
-    for (let k = 0; k < 16; k++) this.balls.setMatrixAt(k, this.zero);
-    this.shots = this.shots.filter((s, k) => {
+    this.shots = this.shots.filter((s) => {
       s.t += dt;
       const a = s.t / s.dur;
       if (a >= 1) { this.impact(s.to, s.res, SNOWBALL); return false; }
       _v.set(s.from.x, s.from.y + 1.7, s.from.z).lerp(this._t.set(s.to.x, s.to.y + 1.4, s.to.z), a);
       _v.y += Math.sin(a * Math.PI) * 2.6;
-      if (k < 16) { _m.compose(_v, _q.setFromEuler(_e.set(time * 8, time * 5, 0)), _s.setScalar(1)); this.balls.setMatrixAt(k, _m); }
+      if (this.balls.count < 16) { _m.compose(_v, _q.setFromEuler(_e.set(time * 8, time * 5, 0)), _s.setScalar(1)); this.balls.setMatrixAt(this.balls.count++, _m); }
       sparks.emit(_v.x, _v.y, _v.z, 0, 0, 0, _c.set('#dff3ff'), 0.4, 0.4, 0);
       return true;
     });
@@ -478,7 +481,9 @@ export class ItemFX {
       return true;
     });
 
-    for (const m of [this.box, this.ribbon, this.aura, this.shield, this.balls]) {
+    this.ribbon.count = this.box.count;
+    for (const m of this.batches) {
+      if (!m.count) continue;
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }

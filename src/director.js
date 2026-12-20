@@ -14,13 +14,14 @@ export const SHOTS = {
   top: '상공 탑뷰',
   front: '선두 정면',
   crane: '크레인 스윕',
+  duel: '선두 추월',
   winner: '우승자 오빗',
   santa: '🎅 산타 썰매',
   focus: '❄️ 명중 클로즈업',
 };
 export const SHOT_KEYS = ['orbit', 'chase', 'side', 'fpv', 'top', 'front', 'crane'];
 
-const RACE_CYCLE = ['chase', 'fpv', 'side', 'top', 'front', 'crane', 'chase', 'side', 'fpv'];
+const RACE_CYCLE = ['chase', 'side', 'fpv', 'front', 'crane', 'top'];
 
 export class CameraDirector {
   constructor(camera, sim, heightFn) {
@@ -33,13 +34,14 @@ export class CameraDirector {
     this.cycle = 0;
     this.pos = new THREE.Vector3(0, 80, 0);
     this.look = new THREE.Vector3();
-    this.vPos = new THREE.Vector3();
+    this.lastPass = -Infinity;
+    this.reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.roll = 0;
     this.fov = 50;
-    this.shake = 0;
+    this.rush = 0;
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Vector3();
     this._tp = new THREE.Vector3(); this._tl = new THREE.Vector3(); this._c = new THREE.Vector3();
-    this._up = new THREE.Vector3(); this._f = new THREE.Vector3();
+    this._f = new THREE.Vector3();
     this.onCut = null;
     this.cutTo('orbit', true);
   }
@@ -48,7 +50,8 @@ export class CameraDirector {
     if (shot !== this.shot || snap) {
       this.shot = shot;
       this.shotTime = 0;
-      this.snap = snap || shot === 'fpv' || shot === 'top' || shot === 'front' || shot === 'side';
+      // 서로 먼 카메라 사이를 보간하면 숲과 선수 사이를 관통한다. 관성은 한 컷 안에서만.
+      this.snap = true;
       this.onCut?.(shot);
     }
   }
@@ -67,7 +70,7 @@ export class CameraDirector {
   }
   /** 공격 맞은 친구를 잠깐 클로즈업(산타가 지나가는 중이면 산타 우선) */
   focusOn(p, sec) {
-    if (!this.auto || this.sim.state !== 'race' || this.hold?.shot === 'santa') return;
+    if (!this.auto || this.sim.state !== 'race' || this.hold || this.sim.timeLeft <= 3.6) return;
     this.target = p;
     this.hold = { shot: 'focus', t: sec };
     this.cutTo('focus', true);
@@ -78,36 +81,55 @@ export class CameraDirector {
     const s = this.sim.sorted || this.sim.players;
     out.set(0, 0, 0);
     let k = 0;
-    for (let i = 0; i < Math.min(n, s.length); i++) { out.x += s[i].x; out.y += s[i].y; out.z += s[i].z; k++; }
+    for (let i = 0; i < Math.min(n, s.length); i++) {
+      // 독주하는 선수가 있을 때 뒤쪽 무리와의 빈 눈밭을 비추지 않는다.
+      if (Math.abs(s[0].dist - s[i].dist) > 22) continue;
+      out.x += s[i].x; out.y += s[i].y; out.z += s[i].z; k++;
+    }
     if (!k) { const g = this.sim.ghost; return out.set(g.x, g.y, g.z); }
     return out.multiplyScalar(1 / k);
   }
 
   autoDirect() {
-    const st = this.sim.state;
+    const { state, stateTime, sorted, timeLeft, fever } = this.sim;
+    const previous = this.lastLeader;
+    this.lastLeader = sorted[0];
     if (this.hold) return;
-    if (st === 'intro') {
-      if (this.shot !== 'orbit') this.cutTo('orbit');
-    } else if (st === 'countdown') {
-      if (this.shot !== 'crane') this.cutTo('crane');
-    } else if (st === 'race') {
-      const len = this.shot === 'fpv' ? 7 : this.shot === 'top' ? 5 : 6;
-      if (this.shot === 'crane' && this.sim.stateTime < 2.5) return;
-      if (this.shot === 'orbit' || this.shot === 'crane' || this.shotTime > len) {
-        if (this.sim.fever && this.shot !== 'fpv' && this.shot !== 'front') {
-          this.cutTo(this.shotTime > 3 ? (this.shot === 'fpv' ? 'front' : 'fpv') : this.shot);
-          return;
-        }
+    if (state === 'intro' || state === 'countdown') {
+      this.cycle = 0;
+      this.lastPass = -Infinity;
+      this.cutTo(state === 'intro' ? 'orbit' : 'crane');
+      return;
+    }
+    if (state === 'finish') {
+      this.cutTo(stateTime < 1.5 ? 'front' : 'winner');
+      return;
+    }
+    if (fever) {
+      this.cutTo(timeLeft <= 3.6 ? 'front' : this.reduced ? 'chase' : 'fpv');
+      return;
+    }
+    if (stateTime < 4.5) { this.cutTo('chase'); return; }
+    const [lead, second] = sorted;
+    // 실제 선두 교체만 포착한다. 접전 중 매 프레임 컷이 반복되지 않도록 잠근다.
+    if (second && previous === second && lead.dist - second.dist < 3 &&
+        stateTime - this.lastPass > 10 && this.shotTime > 2.3 && timeLeft > 14) {
+      this.lastPass = stateTime;
+      this.cutTo('duel');
+      return;
+    }
+    const duration = this.shot === 'duel' ? 3.6 : this.shot === 'top' ? 4 : 6;
+    if (this.shotTime >= duration || this.shot === 'orbit') {
+      do {
         this.cycle = (this.cycle + 1) % RACE_CYCLE.length;
-        this.cutTo(RACE_CYCLE[this.cycle]);
-      }
-    } else if (st === 'finish') {
-      if (this.shot !== 'winner' && this.sim.stateTime > 1.2) this.cutTo('winner');
+      } while (RACE_CYCLE[this.cycle] === this.shot || (this.reduced && RACE_CYCLE[this.cycle] === 'fpv'));
+      this.cutTo(RACE_CYCLE[this.cycle]);
     }
   }
 
   update(dt, time) {
     this.shotTime += dt;
+    if (this.hold?.shot === 'focus' && this.sim.timeLeft <= 3.6) this.hold.t = 0;
     if (this.hold && ((this.hold.t -= dt) <= 0 || !this.auto || this.sim.state !== 'race')) {
       this.hold = null;
       if (this.shot === 'santa' || this.shot === 'focus') this.shotTime = 99; // 다음 순환 샷으로
@@ -119,70 +141,86 @@ export class CameraDirector {
     let follow = 3.0, lookFollow = 6.0, targetRoll = 0, fov = 50;
     const leader = (sim.sorted && sim.sorted[0]) || sim.ghost;
     const track = sim.track;
+    const s0 = sim.sCenter(leader);
+    const speed = smoothstep(1, 15, leader.speed || 0);
+    const motion = this.reduced ? 0 : 1;
+    track.sample(s0, _p, _t, _r);
+    track.sample(s0+14, null, this._f);
+    const bend = clamp(this._f.dot(_r)*0.44,-0.14,0.14);
+    if (this.snap) this.side = sunSide(_r); // 한 컷 안에서는 촬영 방향 고정
+    const side = this.side;
+    const sprint = sim.state === 'race' && sim.fever;
+    this.rush = motion * speed * (this.shot === 'fpv' ? 1 : this.shot === 'chase' ? 0.6 : 0);
 
     switch (this.shot) {
       case 'orbit': {
-        // 출발 아치 주위를 크게 돌며 서서히 내려온다
-        track.sample(20, _p, _t, _r);
-        const a = time * 0.09 + 2.2;
-        const R = lerp(170, 70, smoothstep(0, 18, T));
-        const H = lerp(90, 26, smoothstep(0, 18, T));
-        _tp.set(_p.x + Math.cos(a) * R, 0, _p.z + Math.sin(a) * R);
-        _tp.y = Math.max(this.h(_tp.x, _tp.z) + 10, _p.y + H);
-        _tl.copy(_p).add(_c.set(0, 3, 0));
-        follow = 1.2; lookFollow = 2; fov = 46;
+        const intro = sim.state === 'intro';
+        if (intro) track.sample(18, _p, _t, _r);
+        const a = T * 0.16 * motion + 0.5;
+        const settle = smoothstep(0, 12, T);
+        const radius = lerp(68, 32, settle);
+        _tp.copy(_p).addScaledVector(_t,Math.cos(a)*radius).addScaledVector(_r,Math.sin(a)*radius);
+        _tp.y += lerp(35,17,settle) + 3*Math.sin(a*2);
+        _tl.copy(_p); _tl.y += 2.8;
+        fov = 49;
         break;
       }
       case 'crane': {
-        // 출발선 앞 낮은 곳에서 올라가며 출발 대열을 보여준다
-        track.sample(sim.sCenter(leader) + 14, _p, _t, _r);
-        const k = smoothstep(0, 5, T);
-        const cs = sunSide(_r);
-        _tp.copy(_p).addScaledVector(_r, cs * lerp(9, 3, k));
-        _tp.y = _p.y + lerp(1.2, 9, k);
-        track.sample(sim.sCenter(leader) - 4, _tl);
-        _tl.y += 1.2;
-        follow = 2.2; lookFollow = 4; fov = lerp(38, 52, k);
+        const grid = sim.state === 'countdown';
+        const k = grid ? smoothstep(0,3.9,sim.stateTime) : 0.5-0.5*Math.cos(T*0.55);
+        const sweep = this.reduced ? 0.5 : k;
+        track.sample(s0 + lerp(20,grid ? 12 : 9,sweep), _tp, null, _r);
+        _tp.addScaledVector(_r, side*lerp(14,-4,sweep));
+        _tp.y += lerp(19, grid ? 3.1 : 4.6, sweep);
+        _tl.copy(_p).addScaledVector(_t,grid ? -3 : 0).addScaledVector(_r,grid ? 0 : leader.lat*0.5);
+        _tl.y += 1.25;
+        fov = lerp(50,grid ? 46 : 54,sweep);
+        follow = 6; targetRoll = side*0.042*Math.sin(sweep*Math.PI);
         break;
       }
       case 'chase': {
-        const s = sim.sCenter(leader);
-        track.sample(s - 15, _p, _t, _r);
-        _tp.copy(_p).addScaledVector(_r, Math.sin(time * 0.3) * 3);
-        _tp.y += 8.5;
-        this.pack(_tl, 4); _tl.addScaledVector(_t, 6); _tl.y += 1;
-        follow = 2.5; fov = 55;
+        const launch = sim.state === 'race' ? 1-smoothstep(0,4.4,sim.stateTime) : 0;
+        const drift = Math.sin(T*0.66)*motion;
+        track.sample(s0 - 13 - launch*9, _tp, null, _r);
+        _tp.addScaledVector(_r, (1-launch)*leader.lat*0.45 + drift*2.4);
+        _tp.y += 5.7 + 1.6*drift + launch*5;
+        _tl.copy(_p).addScaledVector(_r,leader.lat*0.48*(1-launch));
+        _tl.y += 1.45;
+        follow = 5; fov = 53 + motion*(speed*8 + launch*4); targetRoll = bend*0.46;
         break;
       }
       case 'side': {
-        const s = sim.sCenter(leader) - 3;
-        track.sample(s, _p, _t, _r);
-        _tp.copy(_p).addScaledVector(_r, sunSide(_r) * 16);
-        _tp.y = Math.max(_p.y + 3.2, this.h(_tp.x, _tp.z) + 2.5);
-        this.pack(_tl, 6); _tl.y += 1.1;
-        follow = 4; fov = 42;
+        const dolly = Math.sin(T*0.48-1.1)*motion;
+        track.sample(s0 + 8*dolly, _tp, null, _r);
+        _tp.addScaledVector(_r, side*(16+2*Math.cos(T*0.8)*motion));
+        _tp.y += 5.5 - 1.1*dolly;
+        _tl.set(leader.x,leader.y+1.3,leader.z).lerp(_p,0.18);
+        follow = 7; lookFollow = 8; fov = 43 + 4*dolly;
+        break;
+      }
+      case 'duel': {
+        const other = sim.sorted[1] || leader;
+        _tl.set(leader.x,leader.y+1.25,leader.z);
+        _c.set(other.x,other.y+1.25,other.z);
+        const distance = _c.distanceTo(_tl);
+        const gap = Math.min(14, distance);
+        _tl.lerp(_c,0.5*(1-smoothstep(14,21,distance)));
+        const push = smoothstep(0,3.6,T)*motion;
+        _tp.copy(_tl).addScaledVector(_t,7.8+gap*0.69-2.4*push)
+          .addScaledVector(_r,side*(3.5-6*push));
+        _tp.y += 2.6-1.95*push;
+        follow = 8; lookFollow = 10; fov = 48;
         break;
       }
       case 'fpv': {
-        // 무리 사이를 낮게 파고드는 FPV 드론. 좌우로 S자 비행하며 기울어진다
-        const s = sim.sCenter(leader) - 9 + Math.sin(T * 0.5) * 5;
-        const weave = Math.sin(T * 0.9) * 5.5;
-        track.sample(s, _p, _t, _r);
-        _tp.copy(_p).addScaledVector(_r, weave);
-        _tp.y = _p.y + 2.8 + Math.sin(T * 1.3) * 0.6;
-        track.sample(s + 14, _tl);
-        _tl.addScaledVector(_r, weave * 0.3);
-        _tl.y += 1.6;
-        // 진행 방향이 해를 정면으로 향하면 시선을 해 반대쪽·아래로 비켜 역광 눈부심을 피한다
-        _c.subVectors(_tl, _tp).setY(0).normalize();
-        const into = _c.x * SUN_DIR.x + _c.z * SUN_DIR.z;
-        if (into > 0.55) {
-          const k = (into - 0.55) / 0.45;
-          _tl.addScaledVector(_r, -sunSide(_r) * k * 9);
-          _tl.y -= k * 2.2;
-        }
-        targetRoll = -Math.cos(T * 0.9) * 0.24;
-        follow = 7; lookFollow = 9; fov = 62;
+        const dive = (1-smoothstep(0,2.6,T))*motion;
+        const weave = Math.sin(T*1.05)*motion;
+        track.sample(s0-6.9-5*dive, _tp, null, _r);
+        _tp.addScaledVector(_r,clamp(leader.lat*0.8 + 2.5*weave,-7.25,7.25));
+        _tp.y += 2.65 + dive*5.8 + 0.32*weave;
+        _tl.set(leader.x,leader.y+1.38,leader.z).addScaledVector(this._f,1.8);
+        targetRoll = bend - 0.085*Math.cos(T*1.05);
+        follow = 8; lookFollow = 10; fov = 58 + motion*(speed*10 + (sprint ? 5 : 0));
         break;
       }
       case 'top': {
@@ -197,19 +235,20 @@ export class CameraDirector {
         break;
       }
       case 'front': {
-        const s = sim.sCenter(leader);
-        track.sample(s + 9, _p, _t, _r);
-        _tp.copy(_p).addScaledVector(_r, leader.lat * 0.6 + Math.sin(T * 0.6) * 1.5);
-        _tp.y += 1.5;
-        _tl.set(leader.x, leader.y + 1.3, leader.z);
-        follow = 5; lookFollow = 8; fov = 40;
+        const push = sprint ? 1-smoothstep(0,3.6,sim.timeLeft) : 0.5-0.5*Math.cos(T*0.84);
+        const k = sim.state === 'finish' ? 1 : push*motion;
+        track.sample(s0+lerp(10,6.5,k), _tp, null, _r);
+        _tp.addScaledVector(_r,leader.lat*0.82 + side*lerp(2.4,-0.65,k));
+        _tp.y += lerp(3.2,1.05,k);
+        _tl.set(leader.x, leader.y + 1.32, leader.z);
+        follow = 10; lookFollow = 10; fov = 42;
         break;
       }
       case 'santa': {
         // 무리 뒤 옆에서 올려다보며 앞쪽 하늘의 썰매를 잡고, 선물이 떨어지면 무리로 시선을 내린다
         this.pack(_c, 8);
         track.sample(sim.sCenter(leader) - 2, _p, _t, _r);
-        const cs = sunSide(_r), fx = this.fx;
+        const cs = side, fx = this.fx;
         _tp.copy(_c).addScaledVector(_t, -13).addScaledVector(_r, cs * 7);
         _tp.y = _c.y + 3.2;
         const down = fx ? fx.down : 1;
@@ -221,7 +260,7 @@ export class CameraDirector {
       case 'focus': {
         const p = this.target || leader;
         track.sample(sim.sCenter(p), _p, _t, _r);
-        _tp.set(p.x, p.y, p.z).addScaledVector(_t, 5.5).addScaledVector(_r, sunSide(_r) * 3);
+        _tp.set(p.x, p.y, p.z).addScaledVector(_t, 5.5).addScaledVector(_r, side * 3);
         _tp.y = p.y + 2.2;
         _tl.set(p.x, p.y + 1.3, p.z);
         follow = 6; lookFollow = 10; fov = 44;
@@ -229,10 +268,10 @@ export class CameraDirector {
       }
       case 'winner': {
         const w = (sim.finalRanking && sim.finalRanking[0]) || leader;
-        const a = T * 0.35;
+        const a = Math.atan2(_t.z,_t.x) + T * 0.35 * motion;
         const R = lerp(14, 5.5, smoothstep(0, 4, T));
-        _tp.set(w.x + Math.cos(a) * R, w.y + lerp(9, 2.2, smoothstep(0, 4, T)), w.z + Math.sin(a) * R);
-        _tl.set(w.x, w.y + 0.6, w.z);
+        _tp.set(w.x + Math.cos(a) * R, w.y + lerp(9, 3.15, smoothstep(0, 4, T)), w.z + Math.sin(a) * R);
+        _tl.set(w.x, w.y + 1.25, w.z);
         follow = 2; lookFollow = 5; fov = 42;
         break;
       }
@@ -243,6 +282,7 @@ export class CameraDirector {
     const ground = this.h(_tp.x, _tp.z) + 1.0;
     if (_tp.y < ground) _tp.y = ground;
 
+    targetRoll *= motion;
     if (this.snap) {
       this.pos.copy(_tp); this.look.copy(_tl); this.roll = targetRoll; this.fov = fov;
       this.snap = false;
@@ -253,14 +293,11 @@ export class CameraDirector {
       this.fov = lerp(this.fov, fov, damp(2, dt));
     }
 
-    // 피버 타임에는 시야각을 조금 넓히고 미세 진동
-    const fever = sim.fever && sim.state === 'race' ? 1 : 0;
-    const shake = fever * 0.06 + (this.shot === 'fpv' ? 0.03 : 0.008);
     const cam = this.cam;
     cam.position.copy(this.pos);
-    cam.position.x += Math.sin(time * 13.1) * shake;
-    cam.position.y += Math.sin(time * 17.3 + 1) * shake;
-    cam.fov = this.fov + fever * 6;
+    cam.position.y = Math.max(cam.position.y, this.h(this.pos.x,this.pos.z)+1.0);
+    // 세로 화면에서도 두 선수가 프레임 안에 들어오게 수평 화각을 확보한다.
+    cam.fov = Math.min(92, this.fov / Math.min(1,cam.aspect));
     cam.updateProjectionMatrix();
 
     if (this._topUp) {
@@ -271,5 +308,6 @@ export class CameraDirector {
     }
     cam.lookAt(this.look);
     if (this.roll !== 0) cam.rotateZ(this.roll);
+    cam.updateMatrixWorld();
   }
 }

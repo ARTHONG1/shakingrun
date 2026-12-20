@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 
-/** 러너 발밑에서 튀는 눈가루: 고정 크기 링버퍼 파티클 */
+/** 러너 발밑에서 튀는 눈가루: 활성 구간만 전송하는 고정 크기 파티클 */
 export class Dust {
   constructor(max = 3000) {
     this.max = max;
@@ -9,7 +9,7 @@ export class Dust {
     this.vel = new Float32Array(max * 3);
     this.life = new Float32Array(max); // 남은 수명(초)
     this.attr = new Float32Array(max * 2); // (나이 비율, 크기)
-    this.head = 0;
+    this.count = 0;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aInfo', new THREE.BufferAttribute(this.attr, 2).setUsage(THREE.DynamicDrawUsage));
@@ -48,8 +48,8 @@ export class Dust {
   emit(x, y, z, vx, vz, n = 1, size = 0.45) {
     const r = this.rnd;
     for (let k = 0; k < n; k++) {
-      const i = this.head;
-      this.head = (this.head + 1) % this.max;
+      if (this.count === this.max) return;
+      const i = this.count++;
       this.pos[i * 3] = x + (r() - 0.5) * 0.4;
       this.pos[i * 3 + 1] = y + 0.05;
       this.pos[i * 3 + 2] = z + (r() - 0.5) * 0.4;
@@ -63,19 +63,30 @@ export class Dust {
   }
 
   update(dt) {
-    for (let i = 0; i < this.max; i++) {
-      if (this.attr[i * 2] <= 0) continue;
+    const drag = Math.exp(-1.83*dt);
+    for (let i = this.count-1; i >= 0; i--) {
       const total = this.life[i];
       let age = this.attr[i * 2] + dt / total;
-      if (age >= 1) { this.attr[i * 2] = 0; continue; }
+      if (age >= 1) {
+        const last = --this.count;
+        this.life[i] = this.life[last];
+        this.attr.copyWithin(i*2,last*2,last*2+2);
+        this.pos.copyWithin(i*3,last*3,last*3+3);
+        this.vel.copyWithin(i*3,last*3,last*3+3);
+        continue;
+      }
       this.attr[i * 2] = age;
       this.vel[i * 3 + 1] -= 0.9 * dt;
-      this.vel[i * 3] *= 0.97; this.vel[i * 3 + 2] *= 0.97;
+      this.vel[i * 3] *= drag; this.vel[i * 3 + 2] *= drag;
       this.pos[i * 3] += (this.vel[i * 3] + 0.8) * dt; // 바람 방향으로 살짝 흘러간다
       this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
       this.pos[i * 3 + 2] += (this.vel[i * 3 + 2] + 0.3) * dt;
     }
     const g = this.points.geometry;
+    g.setDrawRange(0, this.count);
+    if (!this.count) return;
+    g.attributes.position.addUpdateRange(0, this.count*3);
+    g.attributes.aInfo.addUpdateRange(0, this.count*2);
     g.attributes.position.needsUpdate = true;
     g.attributes.aInfo.needsUpdate = true;
   }
@@ -128,7 +139,11 @@ export function buildSnowfall(count = 3500) {
         vec2 c = gl_PointCoord - 0.5;
         float r = dot(c, c);
         if (r > 0.25 || vA <= 0.0) discard;
-        float a = smoothstep(0.25, 0.02, r);
+        float a = 1.0-smoothstep(0.02,0.25,r);
+        if (vS>0.57 && r>0.012) {
+          float crystal = abs(sin(3.0*atan(c.y,c.x) + vS*21.0));
+          a *= 1.0 - 0.65*smoothstep(0.035,0.21,crystal*sqrt(r));
+        }
         gl_FragColor = vec4(vec3(1.0, 1.0, 1.08), a * vA * (0.55 + 0.35 * vS));
       }`,
   });

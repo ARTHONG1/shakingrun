@@ -58,6 +58,10 @@ async (page) => {
     // 1) 교사 PC: 새 브라우저 컨텍스트에서 첫 방문
     const tc = await browser.newContext({ viewport: { width: 1024, height: 768 } }); ctxs.push(tc);
     t = await tc.newPage(); t.on('pageerror', (e) => errors.push('교사: ' + e.message));
+    // WebGL 프로그램 컴파일 실패는 pageerror가 아닌 콘솔에만 보고된다.
+    t.on('console', (e) => {
+      if (e.type() === 'error' && /Shader Error|WebGLProgram/.test(e.text())) errors.push(e.text().slice(0,500));
+    });
     await place(t, 1024, 768, TS, false, 0);
     await t.goto(BASE + '?v=' + Date.now());
     await t.waitForFunction(() => !!window.__game);

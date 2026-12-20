@@ -135,37 +135,39 @@ function openRoom(session) {
 }
 
 // --- 화면 크기와 품질
-let quality = 1; // 1 → 0.85 → 0.7 → 0.55 (해상도 비율)
-const maxPR = Math.min(devicePixelRatio, 1.5);
+let quality = 1, level = 0;
+const ratios = [1,0.85,0.7,0.55,0.55,0.55];
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = maxPR * quality;
+  const w = Math.max(1,innerWidth), h = Math.max(1,innerHeight);
+  // 4K 전자칠판에서도 HDR 중간 버퍼가 화면 픽셀 수만큼 무한히 커지지 않게 한다.
+  const pr = Math.min(devicePixelRatio, 1.5, Math.sqrt(2800000/(w*h))) * quality;
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   post.setSize(w, h, pr);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  wind.uniforms.uScale.value = (h * pr) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-  dust.mat.uniforms.uScale && (dust.mat.uniforms.uScale.value = wind.uniforms.uScale.value);
-  fx.setScale(wind.uniforms.uScale.value);
 }
 addEventListener('resize', resize);
 resize();
 
-// 적응형 품질: 2초 평균 fps가 낮으면 해상도부터, 그다음 그림자/블룸을 줄인다.
-let fpsAcc = 0, fpsN = 0, fpsT = 0, lowStreak = 0, fps = 60;
+// 실제 프레임 간격으로 판단한다. 하향은 2초, 복구는 8초 연속 여유가 있을 때 한 단계씩.
+let fpsN = 0, fpsT = 0, stable = 0, fps = 60;
 function adapt(dt) {
-  fpsAcc += dt; fpsN++; fpsT += dt;
+  if (document.hidden || dt > 1 || dt <= 0) { fpsT = fpsN = stable = 0; return; }
+  fpsN++; fpsT += dt;
   if (fpsT < 2) return;
-  fps = fpsN / fpsAcc;
-  fpsAcc = 0; fpsN = 0; fpsT = 0;
-  if (fps < 45) lowStreak++; else lowStreak = 0;
-  if (lowStreak >= 1) {
-    lowStreak = 0;
-    if (quality > 0.56) { quality = Math.max(0.55, quality - 0.15); resize(); }
-    else if (renderer.shadowMap.enabled && sun.shadow.mapSize.x > 1024) {
-      sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null;
-    } else if (post.bloom.enabled) post.bloom.enabled = false;
+  fps = fpsN / fpsT;
+  fpsN = fpsT = 0;
+  stable = fps > 56 && level > 0 ? stable+1 : 0;
+  if (fps < 45 && level < ratios.length-1) level++;
+  else if (stable >= 4) { level--; stable = 0; }
+  else return;
+  if (quality !== ratios[level]) { quality = ratios[level]; resize(); }
+  const size = level >= 4 ? 1024 : 2048;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null;
   }
+  post.bloom.enabled = level < 5;
 }
 
 // --- 이벤트 연결
@@ -210,10 +212,13 @@ addEventListener('keydown', (e) => {
 
 // --- 메인 루프
 const tmp = new THREE.Vector3();
+const shadowX = new THREE.Vector3().crossVectors(sun.up,LIGHT_DIR).normalize();
+const shadowY = new THREE.Vector3().crossVectors(LIGHT_DIR,shadowX);
 let time = 0, last = performance.now();
 function frame(now = performance.now()) {
   requestAnimationFrame(frame);
-  const dt = Math.min(Math.max(0, now - last) / 1000, 1 / 20);
+  const elapsed = Math.max(0, now-last)/1000;
+  const dt = Math.min(elapsed, 1 / 20);
   last = now;
   time += dt;
 
@@ -226,9 +231,13 @@ function frame(now = performance.now()) {
   items.update();
   room?.update();
   lobby?.update(dt);
-  runners.update(sim.players, time, camera.position);
-  director.update(dt, time);
   fx.update(dt, time);
+  director.update(dt, time);
+  runners.update(sim.players, time, camera.position);
+  // 줌과 해상도가 바뀌어도 파티클이 같은 월드 크기를 유지한다.
+  const scale = renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.5;
+  wind.uniforms.uScale.value = dust.mat.uniforms.uScale.value = scale;
+  fx.setScale(scale);
   itemHud.update(dt);
 
   // 상태 전환 효과음과 음악
@@ -256,9 +265,12 @@ function frame(now = performance.now()) {
 
   // 그림자 카메라는 선두 무리를 따라간다
   director.pack(tmp, 8);
+  const texel = 120 / sun.shadow.mapSize.x;
+  const sx = tmp.dot(shadowX), sy = tmp.dot(shadowY);
+  tmp.addScaledVector(shadowX, Math.round(sx/texel)*texel-sx)
+     .addScaledVector(shadowY, Math.round(sy/texel)*texel-sy);
   sun.target.position.copy(tmp);
   sun.position.copy(tmp).addScaledVector(LIGHT_DIR, 250);
-  // 그림자 텍셀 단위로 맞춰 흔들림 방지
   sun.target.updateMatrixWorld();
 
   props.time.value = time;
@@ -273,9 +285,9 @@ function frame(now = performance.now()) {
   for (let i = 0; i < spins.length; i++) spins[i].rotation.y = time * 0.6;
   sky.mesh.position.copy(camera.position);
 
-  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0);
+  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, director.rush, dt);
   hud.update(dt, director, SHOTS, fps, quality);
-  adapt(dt);
+  adapt(elapsed);
 }
 frame();
 

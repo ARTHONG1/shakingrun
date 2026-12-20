@@ -54,22 +54,36 @@ function snowyMat(opts, lo = 0.45, hi = 0.7) {
 }
 
 /** 인스턴스마다 다른 박자로 반짝이는 전구 재질(HDR 색 → 블룸) */
-function twinkleMat(time, speed = 2.2) {
-  const m = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
-    sh.uniforms.uSpeed = { value: speed };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uSpeed;\nvarying float vTw;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 ip = instanceMatrix[3].xyz;
-        float ph = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.283;
-        vTw = 0.3 + 0.7 * smoothstep(-0.4, 1.0, sin(uTime * uSpeed + ph));`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vTw;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vTw;');
-  };
-  return m;
+function twinkleMat(time) {
+  // 구체 대신 카메라를 보는 두 삼각형에 발광부·별살·빛무리를 한 번에 그린다.
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vPin;
+      varying vec3 vLight;
+      void main(){
+        vec4 center = modelViewMatrix * instanceMatrix[3];
+        float d = -center.z;
+        float phase = dot(instanceMatrix[3].xyz, vec3(2.1,5.7,3.3));
+        float pulse = 0.64 + 0.36 * sin(phase + 2.2*uTime);
+        float fade = smoothstep(0.6,2.4,d) * (1.0-smoothstep(65.0,215.0,d));
+        vLight = instanceColor * pulse * fade;
+        vPin = position.xy * 2.0;
+        center.xy += vPin * max(4.5*instanceMatrix[0].x, d*0.004);
+        gl_Position = projectionMatrix * center;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vPin;
+      varying vec3 vLight;
+      void main(){
+        float r = dot(vPin,vPin);
+        float core = 1.0-smoothstep(0.015,0.065,r);
+        float ray = max(0.0,1.0-26.0*min(abs(vPin.x),abs(vPin.y)));
+        float halo = max(0.0,1.0-r);
+        gl_FragColor = vec4(vLight*(core + halo*halo*(0.105+0.22*ray)),1.0);
+      }`,
+  });
 }
 
 /** 빨강·하양 나선 줄무늬(사탕지팡이). uv.x는 길이 방향, uv.y는 둘레 방향 */
@@ -84,8 +98,8 @@ function candyMat(repeat) {
       .replace('#include <common>', '#include <common>\nuniform float uRep;\nvarying vec2 vCandy;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float st = fract(vCandy.x * uRep + vCandy.y);
-        float red = smoothstep(0.02, 0.0, abs(st - 0.3) - 0.17);
-        float thin = smoothstep(0.015, 0.0, abs(st - 0.72) - 0.035);
+        float red = 1.0 - smoothstep(0.17, 0.19, abs(st - 0.3));
+        float thin = 1.0 - smoothstep(0.035, 0.05, abs(st - 0.72));
         diffuseColor.rgb = mix(vec3(0.97, 0.96, 0.94), vec3(0.82, 0.04, 0.09), max(red, thin * 0.9));`);
   };
   return m;
@@ -246,12 +260,12 @@ export function buildProps(track, heightFn, seed = 11) {
   const time = { value: 0 };
 
   // 전구(반짝임)와 장식볼(광택). 모든 나무·줄 조명이 한 메시를 공유한다
-  const MAX_BULBS = 4200, MAX_BALLS = 900;
-  const bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), twinkleMat(time), MAX_BULBS);
-  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8),
-    new THREE.MeshStandardMaterial({ roughness: 0.18, metalness: 0.65, emissive: '#000000' }), MAX_BALLS);
+  const MAX_BULBS = 8192, MAX_BALLS = 2400;
+  const bulbs = new THREE.InstancedMesh(new THREE.PlaneGeometry(), twinkleMat(time), MAX_BULBS);
+  const balls = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    new THREE.MeshStandardMaterial({ roughness: 0.21, metalness: 0.25, emissive: '#000000' }), MAX_BALLS);
   bulbs.count = 0; balls.count = 0;
-  balls.castShadow = true;
+  bulbs.name = 'fairy-lights'; balls.name = 'baubles';
   const addBulb = (x, y, z, size, color) => {
     if (bulbs.count >= MAX_BULBS) return;
     tmpM.compose(tmpP.set(x, y, z), tmpQ.identity(), tmpS.set(size, size, size));
@@ -307,10 +321,18 @@ export function buildProps(track, heightFn, seed = 11) {
   const treeMat = snowyMat({ vertexColors: true, roughness: 0.9, flatShading: true }, 0.42, 0.62);
   const treeGeos = [pineGeometry(rnd, 4), pineGeometry(rnd, 5), pineGeometry(rnd, 4), pineGeometry(rnd, 6)];
   const PER_TREE = 420;
+  // 주로에서 멀어 절대 근접하지 않는 숲은 눈 덮인 세 층의 실루엣만 남긴다.
+  const distantGeo = merge([0,1,2].map(k => paint(at(
+    new THREE.ConeGeometry(0.38 - k * 0.076, 0.49, 7, 1, true), 0, 0.32 + k * 0.22, 0),
+    ['#244555','#517381','#bbd1e6'][k])));
+  const distant = new THREE.InstancedMesh(distantGeo,
+    new THREE.MeshLambertMaterial({vertexColors:true, flatShading:true}), PER_TREE * treeGeos.length);
+  distant.count = 0;
+  group.add(distant);
   for (const g of treeGeos) {
     const im = new THREE.InstancedMesh(g, treeMat, PER_TREE);
     im.castShadow = true; im.receiveShadow = true; im.count = 0;
-    for (let tries = 0; im.count < PER_TREE && tries < 6000; tries++) {
+    for (let tries = 0, placed = 0; placed < PER_TREE && tries < 6000; tries++) {
       const s = rnd() * track.length;
       track.sample(s, tmpP, null, tmpS);
       const side = rnd() < 0.5 ? -1 : 1;
@@ -319,10 +341,12 @@ export function buildProps(track, heightFn, seed = 11) {
       const z = tmpP.z + tmpS.z * side * off + (rnd() - 0.5) * 30;
       const dens = 0.18 + 0.82 * smoothstep(-0.12, 0.22, fbm(x * 0.0055 + 3, z * 0.0055 - 1, 3));
       if (rnd() > dens || !placeOK(track, x, z, CLEAR + 2)) continue;
+      const batch = near.dist > 115 ? distant : im;
       const sc = 7 + rnd() * 9;
       tmpQ.setFromAxisAngle(UP, rnd() * 6.28);
       tmpM.compose(new THREE.Vector3(x, heightFn(x, z) - 0.3, z), tmpQ, tmpS.set(sc * (0.85 + rnd() * 0.3), sc, sc * (0.85 + rnd() * 0.3)));
-      im.setMatrixAt(im.count++, tmpM);
+      batch.setMatrixAt(batch.count++, tmpM);
+      placed++;
     }
     im.instanceMatrix.needsUpdate = true;
     im.computeBoundingSphere();
@@ -481,7 +505,7 @@ export function buildProps(track, heightFn, seed = 11) {
     hookPts.push(new THREE.Vector3(0.34 + Math.cos(a) * 0.34, 2.3 + Math.sin(a) * 0.34, 0));
   }
   hookPts.push(new THREE.Vector3(0.68, 2.1, 0));
-  const caneGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hookPts), 60, 0.075, 8, false);
+  const caneGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hookPts), 28, 0.075, 6, false);
   const nPoles = Math.floor(track.length / 25);
   const canes = new THREE.InstancedMesh(caneGeo, candyMat(14), nPoles * 2);
   canes.castShadow = true;
