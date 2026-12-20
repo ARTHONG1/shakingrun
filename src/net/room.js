@@ -64,6 +64,7 @@ export class Room {
     this.save();
   }
   save() {
+    if (this.closing) return;
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
@@ -75,8 +76,9 @@ export class Room {
   /** 새 방 번호로 처음부터 */
   newRoom() {
     for (const id of this.order) this.link.publish(P.topicDown(this.code), P.kick(id, 1));
+    this.closing = true; // 새로고침 전 저장이 예전 방을 되살리지 않게
     localStorage.removeItem(KEY);
-    location.search = '';
+    setTimeout(() => { location.href = location.pathname; }, 300);
   }
 
   simP(id) { return this.sim.players.find((p) => p.id === id); }
