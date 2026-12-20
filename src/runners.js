@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NameAtlas, buildHeadTags, buildBibMaterial } from './nametags.js';
 
 // 기본 도형만으로 만든 러너. 부위별 InstancedMesh에 매 프레임 관절 행렬을 계산해 넣는다.
 // 러너 로컬 좌표: +z = 진행 방향, +y = 위.
@@ -45,7 +46,14 @@ export class Runners {
     shortsGeo.scale(1, 1, 0.75);
     const shoeGeo = new THREE.BoxGeometry(0.13, 0.09, 0.27);
     shoeGeo.translate(0, -0.03, 0.05);
-    const numGeo = new THREE.PlaneGeometry(0.2, 0.15);
+    const BIB_W = 0.25, BIB_H = 0.15;
+    const numGeo = new THREE.PlaneGeometry(BIB_W, BIB_H);
+    // 닉네임: 칸 번호(aIdx)와 글자 폭(aW)을 인스턴스 속성으로 준다
+    this.atlas = new NameAtlas(count);
+    const idx = new Float32Array(count);
+    for (let i = 0; i < count; i++) idx[i] = i;
+    numGeo.setAttribute('aIdx', new THREE.InstancedBufferAttribute(idx, 1));
+    numGeo.setAttribute('aW', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
 
     // 팀 색 파트는 인스턴스 색으로 은은한 자체발광 + 가장자리 림을 넣어 역광에서도 팀이 보이게 한다
     const teamStd = () => {
@@ -66,8 +74,14 @@ export class Runners {
     this.thigh = mk(capsuleDown(0.085, DIM.thigh - 0.17), std({ color: '#1d1b2b' }), count * 2);
     this.shin = mk(capsuleDown(0.065, DIM.shin - 0.13), std({}), count * 2);
     this.shoe = mk(shoeGeo, std({ color: '#f4f1ea', roughness: 0.5 }), count * 2);
-    this.bib = mk(numGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, side: THREE.DoubleSide }), count);
+    const bibMat = buildBibMaterial(this.atlas, BIB_W / BIB_H);
+    this.bib = mk(numGeo, bibMat, count);
     this.bib.castShadow = false;
+    this.bibBack = mk(numGeo, bibMat, count); // 등판: 뒤에서 봐도 글자가 뒤집히지 않게 따로 둔다
+    this.bibBack.castShadow = false;
+    // 머리 위 닉네임 표
+    this.tags = buildHeadTags(this.atlas, count);
+    this.group.add(this.tags);
 
     // 발밑 팀 색 링: 드론 시점에서 팀을 알아보기 위함
     const ringGeo = new THREE.RingGeometry(0.55, 0.78, 32);
@@ -93,7 +107,7 @@ export class Runners {
     this._s = new THREE.Vector3(1, 1, 1);
     // 색 버퍼를 처음부터 만들어 두어 인원이 바뀌어도 셰이더를 다시 컴파일하지 않게 한다
     const w = new THREE.Color(1, 1, 1);
-    for (const m of [this.torso, this.band, this.head, this.bib, this.ring]) for (let i = 0; i < count; i++) m.setColorAt(i, w);
+    for (const m of [this.torso, this.band, this.head, this.bib, this.bibBack, this.ring]) for (let i = 0; i < count; i++) m.setColorAt(i, w);
     for (const m of [this.upper, this.fore, this.shin]) for (let i = 0; i < count * 2; i++) m.setColorAt(i, w);
     this.setCount(0);
   }
@@ -109,23 +123,31 @@ export class Runners {
       c.copy(team).multiplyScalar(1.6);
       this.band.setColorAt(i, c);
       this.head.setColorAt(i, skin);
-      this.bib.setColorAt(i, c.setRGB(1, 1, 1));
+      this.bib.setColorAt(i, team);
+      this.bibBack.setColorAt(i, team);
+      this.tags.setColorAt(i, team);
       this.ring.setColorAt(i, team);
+      this.atlas.set(i, p.name || `${(p.num ?? i) + 1}`);
       for (let k = 0; k < 2; k++) {
         this.upper.setColorAt(i * 2 + k, team);
         this.fore.setColorAt(i * 2 + k, skin);
         this.shin.setColorAt(i * 2 + k, skin);
       }
     });
-    for (const m of [this.torso, this.band, this.head, this.upper, this.fore, this.shin, this.ring, this.bib]) {
+    for (const m of [this.torso, this.band, this.head, this.upper, this.fore, this.shin, this.ring, this.bib, this.bibBack, this.tags]) {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    // 글자 폭은 아틀라스가 계산한 값을 두 메시에 나눠 준다
+    for (const g of [this.bib.geometry, this.tags.geometry]) {
+      g.attributes.aW.array.set(this.atlas.width.subarray(0, this.count));
+      g.attributes.aW.needsUpdate = true;
     }
   }
 
   /** 보이는 인원 수(미리 잡아 둔 용량 안에서) */
   setCount(n) {
     n = Math.min(n, this.count);
-    for (const m of [this.torso, this.head, this.band, this.shorts, this.bib, this.ring]) m.count = n;
+    for (const m of [this.torso, this.head, this.band, this.shorts, this.bib, this.bibBack, this.tags, this.ring]) m.count = n;
     for (const m of [this.upper, this.fore, this.thigh, this.shin, this.shoe]) m.count = n * 2;
   }
 
@@ -170,6 +192,8 @@ export class Runners {
       // 등번호판(가슴 앞)
       _m.copy(chest).multiply(_t.makeTranslation(0, 0.4, 0.152));
       this.bib.setMatrixAt(i, _m);
+      _m.copy(chest).multiply(_t.makeTranslation(0, 0.38, -0.152)).multiply(_r.makeRotationY(Math.PI));
+      this.bibBack.setMatrixAt(i, _m);
 
       // 머리
       const nod = r.pose === 'win' ? -0.35 : -lean * 0.6;
@@ -177,6 +201,9 @@ export class Runners {
       this.head.setMatrixAt(i, _m);
       _m.multiply(_t.makeTranslation(0, 0.07, 0));
       this.band.setMatrixAt(i, _m);
+      // 머리 위 이름표: 위치만 쓰고(셰이더가 카메라를 보게 돌림), FPV 접힘 배율은 그대로 전달
+      _m.multiply(_t.makeTranslation(0, 0.3, 0));
+      this.tags.setMatrixAt(i, _m);
 
       // 팔
       for (let k = 0; k < 2; k++) {
@@ -235,7 +262,7 @@ export class Runners {
       _m.compose(_v, _q.identity(), _s.set(ringScale, 1, ringScale));
       this.ring.setMatrixAt(i, _m);
     }
-    for (const m of [this.torso, this.head, this.band, this.shorts, this.upper, this.fore, this.thigh, this.shin, this.shoe, this.ring, this.bib]) {
+    for (const m of [this.torso, this.head, this.band, this.shorts, this.upper, this.fore, this.thigh, this.shin, this.shoe, this.ring, this.bib, this.bibBack, this.tags]) {
       m.instanceMatrix.needsUpdate = true;
     }
   }
