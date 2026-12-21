@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 import { awardLayout } from './awards.js';
 import './ceremony.css';
+import { createHero } from './hero.js';
+import { ceremonyCue } from './audio.js';
+import { SETTLE, compose } from './sequence.js';
+import { makeTitles } from './movie.js';
+import { aerial, follow } from './replayCamera.js';
 
 const smooth = THREE.MathUtils.smoothstep;
 const metals = ['#8ff6ff', '#ffd04e', '#e2eeff', '#ffa16c'];
@@ -200,34 +205,32 @@ function makeStage() {
 }
 
 /** 메인 렌더러의 캔버스는 그대로 사용한다. 경기 카메라와 실제 선수 좌표는 바꾸지 않는다. */
-export function createCeremony({ sim, renderer, runners, scene }) {
+export function createCeremony({ sim, renderer, runners, scene, camera, highlights, renderRace }) {
   const { stage, populate, dispose: release } = makeStage();
   const lens = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 130);
   const hud = document.getElementById('hud'), results = document.getElementById('podium');
   const frame = document.createElement('section');
   frame.id = 'iceStage'; frame.hidden = true;
   frame.innerHTML = `<header><small>✦ 설원 그랑프리 ✦</small><strong></strong></header>
-    <button type="button" id="skipCeremony">시상식 건너뛰기 »</button><div class="ice-names"></div>`;
+    <div class="ice-names"></div>`;
   hud.append(frame);
-  const skipButton = frame.querySelector('button'), names = frame.querySelector('.ice-names');
-  let plan, previousVisibility, version, lastPage, skipped = false, age = 0;
-  let previousTime = -1, wasFinished = false, settledLevel = -1;
+  const names = frame.querySelector('.ice-names');
+  const titles = makeTitles(hud,skip), hero = createHero({runners, renderer});
+  const badges = [runners.tags,runners.ring,runners.bib,runners.bibBack];
+  let plan, visibility, version, lastPage, skipped = false, settledLevel = -1;
+  let lastTime = -1, phase = '', cuts = [], current, revealed, calm, raced = false;
 
   function skip() {
-    if (sim.state === 'finish') skipped = true;
-  }
-  skipButton.addEventListener('click', skip);
-
-  function prepare() {
-    if (!plan) {
-      previousVisibility = [runners.tags.visible, runners.ring.visible, runners.bib.visible];
-      stage.add(runners.group);
-      hud.classList.add('ice-show'); frame.hidden = false;
+    if (sim.state === 'finish' && phase !== 'results') {
+      skipped = true;
+      ceremonyCue('stop');
     }
+  }
+  function prepare() {
     settledLevel = -1;
-    runners.tags.visible = runners.ring.visible = runners.bib.visible = false;
     version = sim.rosterVersion;
     plan = awardLayout(sim);
+    cuts = skipped ? [] : compose(plan, highlights, sim, calm);
     frame.querySelector('strong').textContent = plan.photo ? '우리 반 모두 완주!' : '우리 반 시상식';
     names.replaceChildren(); lastPage = -1;
     for (const g of plan.groups) {
@@ -282,33 +285,74 @@ export function createCeremony({ sim, renderer, runners, scene }) {
   }
 
   function reset() {
-    if (plan) {
+    if (visibility) {
       scene.add(runners.group);
-      [runners.tags.visible, runners.ring.visible, runners.bib.visible] = previousVisibility;
+      badges.forEach((m,i)=>m.visible = visibility[i]);
+      runners.tags.visible = !sim.teamMode;
+      visibility = null;
       frame.hidden = true; names.replaceChildren(); hud.classList.remove('ice-show');
-      plan = null;
+      results.classList.remove('show'); titles.hide(); ceremonyCue('stop');
     }
-    skipped = wasFinished = false; age = 0; previousTime = -1;
+    highlights.reset(); cuts = []; plan = current = null; phase = '';
+    skipped = raced = false; lastTime = -1;
   }
 
   function update(dt, time, level = 2, reduced = false) {
     if (sim.state !== 'finish' || !sim.players.length) {
-      if (wasFinished || plan || skipped) reset();
+      if (visibility || skipped || (raced && sim.state !== 'race')) reset();
+      if (sim.state === 'race') { raced = true; highlights.capture(sim); }
       return false;
     }
-    if (previousTime > sim.stateTime) reset();
-    previousTime = sim.stateTime;
-    const restored = !wasFinished && results.classList.contains('show');
-    wasFinished = true;
-    if (!plan && !restored && sim.stateTime < 2.2 && !results.classList.contains('show')) return false;
-    if (restored || reduced) skipped = true;
-    if (!plan || version !== sim.rosterVersion) prepare();
-    age = Math.max(age + dt, sim.stateTime - 2.2);
-    const t = skipped ? 7.5 : Math.min(age, 7.5);
-    skipButton.hidden = t >= 6;
+    const age = sim.stateTime;
+    if (lastTime > age) reset();
+    lastTime = age;
+    if (!visibility) {
+      visibility = badges.map(m=>m.visible);
+      calm = reduced;
+      if (!raced || age >= SETTLE) skipped = true;
+      phase = 'intro'; titles.enter(phase);
+      if (!skipped) ceremonyCue('intro');
+    }
+    for (const mesh of badges) mesh.visible = false;
+    // 건너뛰기를 눌러도 마지막 패킷까지 점수를 확정한 뒤 결과를 그린다.
+    if (age < SETTLE) {
+      titles.animate(phase,age / SETTLE,calm);
+      renderRace(dt,aerial(camera, sim, calm ? .5 : age / SETTLE, time));
+      return true;
+    }
+    if (plan && sim.rosterVersion !== version) { skip(); plan = null; }
+    if (!plan) prepare();
+    const cut = skipped ? null : cuts.find(c=>age < c.end);
+    const u = cut ? Math.max(0,(age-cut.start)/(cut.end-cut.start)) : 1;
+    if (current !== cut || !cut && phase !== 'results') {
+      current = cut; revealed = false;
+      phase = cut?.phase ?? 'results';
+      if (cut) titles.enter(phase,cut.clip);
+      else titles.hide();
+      if (phase === 'replay') scene.add(runners.group);
+      if (phase === 'results' || phase === 'finale') {
+        stage.add(runners.group);
+        hud.classList.add('ice-show'); frame.hidden = false;
+        highlights.reset(); cuts = cut ? [cut] : [];
+      }
+      if (cut && !calm) ceremonyCue(phase === 'hero' ? 'land' : phase,cut.group?.rank);
+    }
+    if (cut) titles.animate(phase,u,calm);
+    if (phase === 'replay') {
+      renderRace(dt,follow(camera,sim,cut,u));
+      return true;
+    }
+    if (phase === 'hero') {
+      if (!revealed && (calm || u >= .24)) {
+        revealed = true; titles.reveal(cut.group,sim,calm);
+        ceremonyCue('reveal',cut.group.rank);
+      }
+      hero.render(cut.group,sim,calm ? .87 : u,level);
+      return true;
+    }
+    const t = phase === 'results' ? 7.5 : 3.55 + u * 2.4;
     const motion = Math.min(t, 6.1);
     frameShot(t); showNames(age);
-    // 기념사진이 멈춘 뒤에는 시상대 버퍼를 다시 전송하지 않는다.
     if (t < 7.5 || settledLevel !== level) {
       populate(plan, t, motion, level, sim.teamMode);
       if (t >= 7.5) settledLevel = level;
@@ -319,7 +363,9 @@ export function createCeremony({ sim, renderer, runners, scene }) {
   }
 
   function dispose() {
-    reset(); release(); skipButton.removeEventListener('click', skip); frame.remove();
+    reset(); release(); hero.dispose(); titles.dispose(); frame.remove();
   }
-  return { update, skip, reset, dispose, get active() { return !!plan; }, get skipped() { return skipped; } };
+  return { update, skip, reset, dispose, get active() { return !!visibility; },
+    get skipped() { return skipped; }, get phase() { return phase; },
+    get rank() { return current?.group?.rank; }, get done() { return phase === 'results'; } };
 }

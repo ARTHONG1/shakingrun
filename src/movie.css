@@ -1,0 +1,41 @@
+#hud.cinema > :not(#movie) { display:none !important }
+#movie { position:absolute; inset:0; pointer-events:none; color:white; font-weight:900; text-align:center; z-index:8; --metal:#ffd16a; --rim:#935225; --name:min(6.7vw,11vh) }
+#movie[data-rank="2"] { --metal:#c7eeff; --rim:#416799 }
+#movie[data-rank="3"] { --metal:#ffad72; --rim:#9d4123 }
+#movie #skipCeremony { top:2.2vh; left:auto; right:2vw; font-size:clamp(12px,1vw,20px); }
+#movie .veil, #movie::before { position:absolute; inset:0; }
+#movie .veil { background:#07132a }
+#movie::before { content:''; background:linear-gradient(#031127aa,transparent 17% 82%,#041632a6); border-block:3.6vh solid #041127 }
+#movie[data-phase="finale"]::before { display:none }
+#movie[data-phase="intro"]::before { background:radial-gradient(ellipse,#0b265985,#081736cf) }
+#movie[data-phase="hero"]::before { border:none; background:linear-gradient(90deg,#03102bec,#09275694 24%,transparent 53%) }
+#movie .prologue, #movie .reprise { display:none; position:absolute }
+#movie[data-phase="intro"] .prologue { display:grid; inset:0; align-content:center; text-shadow:0 .06em .08em #051d42; }
+#movie .prologue span { letter-spacing:.5em; color:#ffdf9d; font-size:3vmin }
+#movie .prologue b { letter-spacing:-.08em; font-size:12vmin; transform:skew(-9deg); font-weight:1000 }
+#movie[data-phase="replay"] .reprise { display:block; bottom:9vh; left:5vw; font-size:clamp(16px,2.6vmin,36px); background:linear-gradient(102deg,#06152afa 72%,#071a328c); padding:.52em 1.2em; border-left:.22em solid #81f7ff; }
+#movie .reprise i { font-size:.65em; color:#84f4ff }
+#movie .reprise span { margin-left:.95em; color:#ffdf97 }
+#movie .reprise div { position:absolute; inset:auto 0 0; height:3px; background:#9decff; transform-origin:left }
+#movie .title { position:absolute; left:4%; top:50%; width:34%; transform:translateY(-50%); text-shadow:0 .06em .08em #011635; line-height:1.15 }
+#movie .laurel { position:relative; width:min(31vw,58vh); margin:0 auto; aspect-ratio:300/140; color:var(--metal); filter:drop-shadow(0 .3vmin var(--rim)) drop-shadow(0 .7vmin 1.7vmin #031633) }
+#movie .laurel svg { width:100%; height:100% }
+#movie .laurel b { position:absolute; inset:auto 0 0; font:1000 min(14.3vw,26.8vh)/.8 'Arial Black',Arial,sans-serif; transform:skewX(-9deg); text-shadow:none; color:transparent; -webkit-text-stroke:.006em #fff5cc; background:linear-gradient(167deg,white 20%,var(--metal) 43%,white 48%,var(--rim) 49%,var(--metal) 62%,#fffbed 79%); background-clip:text }
+#movie small { position:absolute; left:66%; bottom:-1%; font-size:min(2.7vw,5vh) }
+#movie .tie:not(:empty) { display:block; color:var(--metal); font-size:2.6vmin; margin-top:1vh }
+#movie strong { display:block; white-space:nowrap; font-weight:1000; transform:skewX(-7deg); margin:2vh auto; letter-spacing:-.06em }
+#movie em { display:inline-block; color:#102243; font-style:normal; font-size:min(2.4vw,4.1vh); padding:.17em 1.25em; background:linear-gradient(115deg,var(--metal),white,var(--metal)); clip-path:polygon(7% 0,100% 0,93% 100%,0 100%); text-shadow:none }
+@media(prefers-reduced-motion:no-preference){
+ #movie:not(.calm) .title { animation:reveal-medal .29s cubic-bezier(.17,.84,.39,1.23) both }
+ #movie:not(.calm) .title strong { animation:engrave .25s .06s ease-out both }
+}
+@keyframes reveal-medal { from {opacity:0;transform:translate(-10%,-50%) scale(1.18)} }
+@keyframes engrave { from {opacity:0;transform:translateX(-12%) skewX(-12deg)} }
+@media(max-aspect-ratio:1/1){
+ #movie[data-phase="hero"]::before { background:linear-gradient(0deg,#021537f5,transparent 37%) }
+ #movie .title { top:87%; left:2%; width:96%; display:grid; grid-template-columns:30% 70%; align-items:center; --name:min(12vw,7vh) }
+ #movie .title[hidden] { display:none }
+ #movie .laurel { grid-row:1 / span 3; width:100% }
+ #movie strong { margin:.45vh auto }
+ #movie em { justify-self:center; font-size:3.9vmin }
+}

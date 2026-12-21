@@ -341,7 +341,7 @@ async (page) => {
       await laptop.locator('#chase').waitFor({state:'hidden'});
       await cap('숫자키 채점·복귀 점수·그래픽 중단 시 간단 보기·휴대폰 전환',1);
       await t.evaluate(()=>{const s=window.__game.sim;s.stateTime=s.duration-3;});
-      await t.locator('#podium.show').waitFor({timeout:15000});
+      await t.locator('#podium.show').waitFor({timeout:35000});
       if (await t.evaluate(()=>window.__game.sim.fever || window.__game.items.on) || errors.length) throw Error('수학 경기 결과 오류 '+errors);
       await Promise.all(ps.map(p=>p.locator('#mathStatus').filter({hasText:'경기 끝'}).waitFor({timeout:6000})));
       const podiumText = await t.locator('#podium').innerText();
@@ -359,6 +359,8 @@ async (page) => {
     await Promise.all(ps.map((p) => p.getByText(/흔들어!/).waitFor({ timeout: 10000 })));
 
     // 4) 흔들기: 폰마다 횟수를 다르게(24/16/8) → 폰 숫자와 교사 화면 걸음이 정확히 같은지
+    // 방 확인이 늦어지면 입장 직후가 아닌 출발 때 센서 켜기 버튼이 나타날 수 있다.
+    await Promise.all(ps.map(enableShake));
     const first = [24, 16, 8];
     await cap('흔들기 ' + first.join(' / ') + '번');
     await Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, first[i], i === 1 ? 150 : 230, i === 0 ? 12 : 9.8)).then(() => badge(p, false))));
@@ -398,7 +400,7 @@ async (page) => {
       await ps[1].waitForFunction(() => document.querySelector('#teamTotal').textContent.includes('16회'));
       if (await t.evaluate(() => window.__game.sim.fever || window.__game.items.on)) throw Error('복구 후 피버 또는 아이템 활성');
       await shake(ps[2], 4, 230);
-      await t.locator('#podium.show .squad-row').first().waitFor({timeout:25000});
+      await t.locator('#podium.show .squad-row').first().waitFor({timeout:35000});
       const scores = await t.locator('#podium .squad-row b').allTextContents();
       if (scores.join() !== '36회,16회' || errors.length) throw Error('팀 최종 결과 '+scores+' '+errors);
       await cap('팀전 · 3팀 36회 / 1팀 16회 · 교사와 학생 복구 확인',1);
@@ -434,7 +436,7 @@ async (page) => {
     const [, itemRes] = await Promise.all([shaking, itemCheck]);
     log.push('✔ 아이템전 ' + itemRes);
     clearInterval(tick);
-    await t.waitForFunction(() => window.__game.sim.state === 'finish' && document.getElementById('podium').classList.contains('show'), null, { timeout: 15000 });
+    await t.waitForFunction(() => window.__game.sim.state === 'finish' && document.getElementById('podium').classList.contains('show'), null, { timeout: 35000 });
     await wait(1800); // 늦게 도착한 흔들기까지 반영 후 확정
     const final = await t.evaluate(() => window.__game.sim.finalRanking.map((p) => [p.name, Math.floor(p.localSteps)]));
     const ends = await Promise.all(ps.map((p) => p.locator('#msg').textContent()));

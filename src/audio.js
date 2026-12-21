@@ -106,7 +106,7 @@ function bass(t, semi, dur) {
 }
 
 // 화음의 세 음은 짧은 활처럼 포개고, 피버에서는 밝은 금관으로 바꾼다.
-function pad(t, chord, length, bright) {
+function pad(t, chord, length, bright, bus = part) {
   for (const semi of chord) {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = bright ? 'sawtooth' : 'triangle';
@@ -117,7 +117,7 @@ function pad(t, chord, length, bright) {
     g.gain.linearRampToValueAtTime(peak,t + .055);
     g.gain.linearRampToValueAtTime(peak*.68,t + length*.73);
     g.gain.linearRampToValueAtTime(0,t + length);
-    o.connect(lp); lp.connect(g); g.connect(part);
+    o.connect(lp); lp.connect(g); g.connect(bus);
     o.start(t); o.stop(t + length + .01);
   }
 }
@@ -156,6 +156,7 @@ function schedule() {
   const song = songs[state];
   if (!song || ac.state !== 'running') return;
   const now = ac.currentTime, step = 30/song.bpm;
+  if (cue && now >= cue.until) cutCue(now);
   // 백그라운드 탭에서 돌아올 때 지나간 음을 한 번에 재생하지 않는다.
   if (next < now - .05) {
     const skip = Math.ceil((now - next)/step);
@@ -168,6 +169,7 @@ function schedule() {
 }
 export function setMusicState(value) {
   if (!ac || (part && state === value)) return;
+  if (cue && value !== 'finish') ceremonyCue('stop');
   state = value;
   const t = ac.currentTime;
   if (part) {
@@ -176,10 +178,13 @@ export function setMusicState(value) {
     setTimeout(() => old.disconnect(), 250);
   }
   part = ac.createGain(); part.connect(duck);
-  duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1,t,.05);
-  windGain.gain.setTargetAtTime(state === 'countdown' ? .06 : .12, t, .3);
-  cursor = 0;
-  next = t + (state === 'finish' && levels.sfx ? 1.52 : .04);
+  // 종료 프레임에 intro가 먼저 왔다면 큐의 페이드와 캐럴 복귀 시점을 유지한다.
+  if (!cue) {
+    duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1,t,.05);
+    windGain.gain.setTargetAtTime(state === 'countdown' ? .06 : .12, t, .3);
+    cursor = 0;
+    next = t + (state === 'finish' && levels.sfx ? 1.52 : .04);
+  }
   schedule();
 }
 export function beep(go = false) {
@@ -217,6 +222,115 @@ export function fanfare() {
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
     env(g, t + 0.8, 0.1, 0.06, 2.2);
     o.connect(lp); lp.connect(g); g.connect(effects); o.start(t + 0.8); o.stop(t + 3.2);
+  }
+}
+
+// --- 설원 시상식. 한 컷 안에서만 예약하고, 다음 컷에서 두 채널을 함께 페이드아웃한다.
+let cue;
+function cutCue(t) {
+  for (const bus of [cue.score, cue.foley]) {
+    bus.gain.setValueAtTime(1, t);
+    bus.gain.linearRampToValueAtTime(0, t + .015);
+    setTimeout(() => bus.disconnect(), 80);
+  }
+  cue = null;
+}
+
+// 눈을 누르는 짧은 저음과 부서지는 얼음. 좌우 발의 음색을 달리한다.
+function snowStep(t, v, right, bus) {
+  const s = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = hat.buf; bp.type = 'bandpass'; bp.Q.value = .8;
+  bp.frequency.setValueAtTime(right ? 3300 : 2400, t);
+  bp.frequency.exponentialRampToValueAtTime(540, t + .1);
+  env(g, t, .006, .28 * v, .11);
+  s.connect(bp); bp.connect(g); g.connect(bus); s.start(t);
+  const o = ac.createOscillator(), low = ac.createGain();
+  o.frequency.setValueAtTime(right ? 185 : 156, t);
+  o.frequency.exponentialRampToValueAtTime(62, t + .095);
+  env(low, t, .004, .2 * v, .13);
+  o.connect(low); low.connect(bus); o.start(t); o.stop(t + .14);
+}
+
+// 어택에서만 배음이 피어나는 호른. 도·미·솔을 한 음씩 모아 마지막 사진에서 합친다.
+function horn(t, semi, length, v, bus) {
+  const o = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth'; o.frequency.value = ROOT * 2 * 2 ** (semi / 12);
+  lp.frequency.setValueAtTime(620, t);
+  lp.frequency.linearRampToValueAtTime(2350, t + .065);
+  lp.frequency.exponentialRampToValueAtTime(750, t + length);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(.095 * v, t + .04);
+  g.gain.linearRampToValueAtTime(.062 * v, t + length * .62);
+  g.gain.linearRampToValueAtTime(0, t + length);
+  o.connect(lp); lp.connect(g); g.connect(bus); o.start(t); o.stop(t + length);
+}
+
+/** 각 큐는 단독 재생 가능. 짧은 경기·공동 순위는 실제 컷이 악보보다 우선한다. */
+export function ceremonyCue(kind, rank = 0) {
+  if (!ac) return;
+  const t = ac.currentTime;
+  const replay = rank === 1 ? 2.6 : rank === 2 ? 1.8 : 1.65;
+  // 다음 신호가 생략돼도 캐럴이 돌아오도록 오디오 시계에 복귀 시점을 둔다.
+  const hold = { intro: 2.4, replay: replay + .2, land: 1, reveal: rank === 1 ? 2.8 : 1.95, finale: 1.95 };
+  const stop = kind === 'stop';
+  if (stop ? !cue : !Object.hasOwn(hold, kind)) return;
+  if (cue) cutCue(t);
+  duck.gain.cancelScheduledValues(t);
+  duck.gain.setTargetAtTime(stop ? 1 : 0, t, .045);
+  windGain.gain.cancelScheduledValues(t);
+  const wind = state === 'countdown' ? .06 : .12;
+  const hush = kind === 'land' && rank === 1;
+  windGain.gain.setTargetAtTime(hush ? 0 : wind, t, .045);
+  if (stop) {
+    if (!cursor) next = t + .04;
+    return;
+  }
+  const until = t + hold[kind];
+  cursor = 0; next = until;
+  duck.gain.setTargetAtTime(1, until - .05, .08);
+  if (hush) windGain.gain.setTargetAtTime(wind, until, .2);
+  const score = ac.createGain(), foley = ac.createGain();
+  score.connect(music); foley.connect(effects);
+  cue = { score, foley, until };
+  if (muted) return;
+
+  if (kind === 'intro') {
+    [0, .26, .6, 1.06, 1.68].forEach((dt, i) => snowStep(t + dt, 1 - i * .16, i % 2, foley));
+  } else if (kind === 'replay') {
+    // 보폭이 길어지며 슬로 모션으로. 우승 장면에서만 호른으로 도미넌트를 쌓는다.
+    [0, .14, .29, .47, .69].forEach((beat, i) => snowStep(t + beat * replay, .45 + i * .09, i % 2, foley));
+    const run = rank === 1 ? [-5, 2, 7, 9, 14] : rank === 2 ? [-3, 4, 9, 12] : [-7, 0, 7];
+    run.forEach((n, i) => pluck(t + replay * (.08 + .72 * i / run.length), n, .54 + i * .06, .55, score));
+    if (rank === 1) horn(t + 1.42, -5, 1.12, .92, score);
+  } else if (kind === 'land') {
+    snowStep(t, 1.35, false, foley);
+    if (rank === 3) kick(t, .85, foley);
+    // 1위는 착지음 뒤 트로피를 들기까지 정적을 남긴다.
+  } else if (kind === 'reveal') {
+    if (rank === 1) {
+      kick(t, .86, foley);
+      pad(t, [-12, -5, 0, 4, 7], 2.38, true, score);
+      horn(t, 0, 2.24, 1, score);
+      horn(t, -5, 1.15, .9, score);
+      // 트로피가 올라갈 때 솔–미–솔–높은 도. 종은 호른 한 옥타브 위.
+      for (const [dt, n, len] of [[0, 7, .52], [.57, 4, .2], [.78, 7, .24], [1.04, 12, 1.35]]) {
+        horn(t + dt, n, len, 1, score);
+        bell(t + dt, ROOT * 4 * 2 ** (n/12), .85, n === 12 ? 1.46 : .72, foley);
+      }
+    } else if (rank === 2) {
+      pad(t, [-3, 4, 9], 1.48, false, score);
+      horn(t, 0, .31, 1, score); horn(t + .28, 4, 1.18, 1, score);
+      bell(t, ROOT * 4, .75, .75, foley); bell(t + .28, ROOT * 4 * 2 ** (4/12), .93, 1.3, foley);
+    } else {
+      horn(t, 0, 1.18, 1, score);
+      bell(t, ROOT * 4, .83, 1.28, foley);
+    }
+  } else if (kind === 'finale') {
+    [0, 4, 7].forEach((n, i) => {
+      horn(t + i * .18, n, 1.8 - i * .18, .86, score);
+      bell(t + i * .18, ROOT * 4 * 2 ** (n/12), .79, 1.3, foley);
+    });
+    pad(t + .36, [-12, -5, 12], 1.48, false, score);
   }
 }
 

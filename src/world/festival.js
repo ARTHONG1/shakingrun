@@ -267,13 +267,18 @@ export function createFestival({ scene, track, sim, props, sky, camera }) {
     }
   }
 
-  function update(dt, time, level = 1, reduced = false) {
+  function update(dt, time, level = 1, reduced = false, playback) {
     const gold = sim.state === 'finish' ? 1 : sim.state === 'race' ? smoothstep(0,1.5,10-sim.timeLeft) : 0;
     props.festival.value.set(gold, reduced ? 1 : 0, 90+RANGE[level]);
     sky.uniforms.uGlow.value.copy(baseGlow).multiplyScalar(1 + .32*gold);
     lamps.begin(); snow.begin();
     signals(time,level,reduced,gold);
-    trails(time,level,reduced);
+    if (playback) {
+      // 기록된 위치에만 접촉 그림자를 그린다. 현재 경기의 발자국 기록과 섞지 않는다.
+      const width = Math.min(1, 14 / sim.teamCount / 2.6);
+      for (const s of playback.squads) snow.add(s.x,s.y+.05,s.z,1.63*width,BLUE,.48,POOL,1.93,Math.sin(s.yaw),Math.cos(s.yaw),0);
+      for (const m of playback.players) snow.add(m.x,m.y+.042,m.z,.64,BLUE,.41,POOL,.83,Math.sin(m.yaw),Math.cos(m.yaw),0);
+    } else trails(time,level,reduced);
     lamps.flush(); snow.flush();
   }
   return { update };

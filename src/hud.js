@@ -225,7 +225,7 @@ export class HUD {
     else this.updateIndividuals();
 
     // 점수가 확정된 뒤에만 시상한다. 재경기로 넘어간 뒤 실행되는 타이머는 두지 않는다.
-    if (s.state === 'finish' && s.stateTime >= 2.2 && !el.podium.classList.contains('show')) this.renderPodium();
+    if (s.state === 'finish' && this.resultsReady() && !el.podium.classList.contains('show')) this.renderPodium();
     el.timer.classList.toggle('last-three', s.state === 'race' && t <= 3);
     // 현재 카메라
     const key = director.shot + (director.auto ? '' : '*');

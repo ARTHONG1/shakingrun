@@ -15,9 +15,19 @@ async page => {
     });
     await p.waitForFunction(()=> __game.sim.state === 'race' && !document.getElementById('watch').disabled);
   };
-  const finish = async () => {
-    await p.evaluate(() => {const s = __game.sim; s.stateTime = s.duration-.1;});
-    await p.locator('#podium.show').waitFor({timeout:8000});
+  const finish = async (skip=false) => {
+    await p.evaluate(() => {const s = __game.sim; s.stateTime = s.duration;});
+    await p.locator('#skipCeremony').waitFor({timeout:5000});
+    check(await p.evaluate(()=>!document.querySelector('#podium.show') && !__game.runners.tags.visible && !__game.runners.ring.visible),'점수 확정 전 결과 숨김');
+    if (skip) {
+      await p.waitForFunction(()=>__game.ceremony.phase==='hero');
+      await shot('team-hero');
+      await p.locator('#skipCeremony').click();
+    }
+  };
+  const results = async () => {
+    await p.locator('#podium.show').waitFor({timeout:9000});
+    check(await p.evaluate(()=>!__game.highlights.bytes && __game.ceremony.done), '사진·기록 버퍼 해제');
     check(await p.evaluate(()=> document.querySelector('#podium').getBoundingClientRect().top >= 0), '결과 패널 화면 안');
   };
   let prefs;
@@ -46,9 +56,35 @@ async page => {
     await p.keyboard.press('Escape');
     await p.setViewportSize({width:1920,height:1080});
     await p.waitForFunction(()=>__game.director.featured.length>0);
+    // 시계를 건너뛰기 전 세 장면을 고를 연속 기록이 있어야 한다.
+    await p.waitForFunction(()=>__game.highlights.tape.history[0] !== null,null,{timeout:15000});
     await shot('solo');
-    await finish();
-    await p.waitForFunction(()=>__game.sim.stateTime>6);
+    const bytes = await p.evaluate(()=>__game.highlights.bytes);
+    check(bytes>0 && bytes<8*1024*1024,'40명 기록 '+bytes+' bytes');
+    // 점수 동률로 시험 경로가 바뀌지 않도록 경기 장면은 보존하고 최종 테스트 점수만 고정.
+    await p.evaluate(()=>{const s=__game.sim;s.online=true;s.sorted.forEach((r,i)=>r.localSteps=80-i);});
+    const requests = [];
+    const watch = r=>requests.push(r.url()); p.on('request',watch);
+    await finish(); await shot('intro');
+    for (const rank of [3,2,1]) {
+      await p.waitForFunction(n=>__game.ceremony.phase==='replay' && __game.ceremony.rank===n,rank,{timeout:6500});
+      check(await p.evaluate(()=>document.querySelector('#movie .title').hidden && !document.querySelector('#podium.show')),'다시보기 중 미공개 '+rank);
+      await p.waitForFunction(()=>document.querySelector('#movie .reprise div').style.transform.match(/0\.[23456]/));
+      await shot('race-'+rank);
+      await p.waitForFunction(n=>__game.ceremony.rank===n && !document.querySelector('#movie .title').hidden,rank,{timeout:5000});
+      await p.waitForFunction(()=>document.querySelector('#movie .title').getAnimations({subtree:true}).length===0 || document.querySelector('#movie .title').getAnimations({subtree:true}).every(a=>a.playState==='finished'));
+      const info=await p.evaluate(n=>{
+        const el=document.querySelector('#movie strong');
+        return {name:el.textContent,match:el.textContent===__game.sim.finalRanking[n-1].name && document.querySelector('#movie em').textContent===(81-n)+'회',size:parseFloat(getComputedStyle(el).fontSize)};
+      },rank);
+      check(info.match && info.size>=64,'순위·이름·기록 '+rank+'위 '+JSON.stringify(info));
+      await p.waitForFunction(t=>__game.sim.stateTime >= t, [0,14.8,9.2,5.2][rank]);
+      await shot('reveal-'+rank);
+    }
+    await p.waitForFunction(()=>__game.ceremony.phase==='finale');
+    await shot('finale'); await results();
+    p.off('request',watch);
+    check(!requests.length,'시상 중 추가 요청 없음');
     await shot('trophy');
     await p.locator('#btnReset').click();
     await p.waitForFunction(()=>__game.sim.state==='intro' && !document.querySelector('#podium.show'));
@@ -63,8 +99,7 @@ async page => {
     await p.waitForFunction(() => __game.sim.players.every(r => r.localSteps >= 1), null, {timeout:15000});
     await shot('sled');
     await p.setViewportSize({width:1024,height:768});
-    await finish();
-    await p.locator('#skipCeremony').click();
+    await finish(true); await results();
     await p.waitForFunction(()=>__game.ceremony.skipped);
     const award = await p.locator('#podium .honor').innerText({timeout:3000});
     const teams = await p.evaluate(() => __game.sim.squads.map(t => t.name));
@@ -72,7 +107,7 @@ async page => {
     await shot('teams');
     await start('solo',1);
     await p.evaluate(()=>{__game.sim.online=true;__game.sim.players[0].localSteps=0;});
-    await finish();
+    await finish(); await results();
     check((await p.locator('#podium').innerText()).includes('완주'), '1명 0점 기념 무대');
     await shot('photo');
     check(!errors.length, '브라우저 오류 없음');

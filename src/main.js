@@ -8,6 +8,7 @@ import { TeamSleds } from './sleds.js';
 import { RaceSim, TEAMS, demoRoster } from './sim.js';
 import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
 import { Dust, buildSnowfall } from './particles.js';
+import { Highlights } from './highlights.js';
 import { createCeremony } from './ceremony.js';
 import { createFestival } from './world/festival.js';
 import { honors } from './honors.js';
@@ -78,9 +79,15 @@ if (DEMO) {
   sim.teamMode = TEAM_COUNT > 1;
   sim.setRoster(demoRoster(PLAYER_COUNT, TEAM_COUNT));
 }
-let sleds;
+// 썰매 렌더러에는 읽기 전용 경기 뷰만 제공한다. 원본 점수·순위 배열을 덮어쓰지 않는다.
+let sleds, replaySquads;
+const sledView = {
+  get teamMode() { return sim.teamMode; },
+  get teamCount() { return sim.teamCount; },
+  get squads() { return replaySquads ?? sim.squads; },
+};
 function syncMode() {
-  if (sim.teamMode) sleds ??= new TeamSleds(scene, sim);
+  if (sim.teamMode) sleds ??= new TeamSleds(scene, sledView);
   runners.tags.visible = !sim.teamMode;
   document.getElementById('btnItems').hidden = sim.teamMode || !!sim.math;
   itemHud.render();
@@ -99,10 +106,11 @@ const post = new Post(renderer, scene, camera);
 const hud = new HUD(sim, TEAMS);
 
 // --- 아이템전: 산타가 정해진 시간마다 선물을 떨어뜨린다(?items=0 끔, ?items=1 켬; 없으면 저장된 방 설정)
+const highlights = new Highlights();
 const items = new Items(sim, { on: !sim.teamMode && params.get('items') !== '0', auto: DEMO });
 const fx = new ItemFX(scene, sim, items, director);
 const itemHud = new ItemHUD(sim, items, hud);
-items.listen((ev) => { fx.on(ev); itemHud.on(ev); });
+items.listen((ev) => { fx.on(ev); itemHud.on(ev); highlights.event(ev); });
 fx.onSanta = () => audio.sleighBells();
 fx.onLand = () => audio.giftPop();
 fx.onUse = (it) => audio.itemUse(it);
@@ -114,7 +122,14 @@ function openRoom(session) {
   director.resetCoverage();
   panel.open = false;
   document.getElementById('mixSlot').append(panel);
-  if (DEMO) { syncMode(); hud.enter(); refreshMix(); return; }
+  if (DEMO) {
+    syncMode(); hud.enter(); refreshMix();
+    if (params.has('highlights')) {
+      sim.timeLeft = sim.duration = 36;
+      startRace();
+    }
+    return;
+  }
   sim.online = true;
   lobby = new Lobby(sim, TEAMS);
   room = new Room(sim, {
@@ -156,7 +171,8 @@ function openRoom(session) {
 // --- 화면 크기와 품질
 const quality = new Quality();
 const refreshBroadcast = broadcast(sim, director, hud, quality, resize);
-const ceremony = createCeremony({sim,renderer,runners,scene});
+const ceremony = createCeremony({sim,renderer,runners,scene,camera,highlights,renderRace});
+hud.resultsReady = () => ceremony.done;
 const festival = createFestival({scene,track,sim,props,sky,camera});
 hud.honors = () => honors(sim, room);
 let displayRatio;
@@ -264,9 +280,9 @@ function frame(now = performance.now()) {
   room?.update();
   lobby?.update(dt);
   itemHud.update(dt);
-  const wasActive = ceremony.active;
-  const onStage = ceremony.update(dt, time, quality.level, director.reduced);
-  if (!wasActive && onStage && !ceremony.skipped && sim.stateTime < 3) audio.medalBell();
+  // 최저 화질에서도 초당 20장 미만이면 시상식 시작 시 정지 구도로 전환한다.
+  const calmAwards = director.reduced || (quality.level === 5 && quality.fps < 20);
+  const onStage = ceremony.update(dt, time, quality.level, calmAwards);
   if (!onStage) renderRace(dt);
 
   // 상태 전환 효과음과 음악
@@ -277,7 +293,6 @@ function frame(now = performance.now()) {
   }
   const musicState = sim.state === 'race' ? (sim.fever ? 'fever' : 'race') : sim.state;
   if (musicState !== lastState) {
-    if (musicState === 'finish') audio.fanfare();
     if (musicState === 'intro') lastCount = -1;
     audio.setMusicState(musicState); refreshMix();
     lastState = musicState;
@@ -289,17 +304,26 @@ function frame(now = performance.now()) {
   else if (quality.sample(elapsed, document.hidden)) resize();
 }
 
-function renderRace(dt) {
-  fx.update(dt, time);
-  director.update(dt, time);
+let previousShot;
+function renderRace(dt, playback) {
+  if (previousShot !== ceremony.rank) dust.count = 0;
+  previousShot = ceremony.rank;
+  const players = playback?.players ?? sim.players;
+  fx.group.visible = !playback;
+  if (!playback) {
+    fx.update(dt, time);
+    director.update(dt, time);
+  }
+  replaySquads = playback?.squads;
   sleds?.update(dt, time);
-  runners.update(sim.players, time, camera.position);
+  replaySquads = undefined;
+  runners.update(players, playback?.time ?? time, camera.position);
   // 줌과 해상도가 바뀌어도 파티클이 같은 월드 크기를 유지한다.
   const scale = renderer.domElement.height * camera.projectionMatrix.elements[5] * 0.5;
   wind.uniforms.uScale.value = dust.mat.uniforms.uScale.value = scale;
   fx.setScale(scale);
   // 발밑에서 튀는 눈가루
-  for (const p of sim.players) {
+  for (const p of players) {
     if (p.speed > 1.5 && Math.random() < dt * p.speed * 1.4 * quality.ratio ** 2) {
       const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
       dust.emit(p.x - sy * 0.3, p.y + 0.08, p.z - cy * 0.3, -sy * Math.min(p.speed,22) * 0.15, -cy * Math.min(p.speed,22) * 0.15, 1, 0.35 + Math.min(p.speed,22) * 0.03);
@@ -308,7 +332,7 @@ function renderRace(dt) {
   dust.update(dt);
 
   // 뒤쪽 선수를 비출 때도 그림자 영역은 실제 화면 중심을 따라간다.
-  tmp.copy(director.look);
+  tmp.copy(playback?.look ?? director.look);
   const texel = 120 / sun.shadow.mapSize.x;
   const sx = tmp.dot(shadowX), sy = tmp.dot(shadowY);
   tmp.addScaledVector(shadowX, Math.round(sx/texel)*texel-sx)
@@ -329,9 +353,9 @@ function renderRace(dt) {
   for (let i = 0; i < spins.length; i++) spins[i].rotation.y = time * 0.6;
   sky.mesh.position.copy(camera.position);
 
-  festival.update(dt, time, quality.level, director.reduced);
-  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, director.rush, dt);
+  festival.update(dt, time, quality.level, director.reduced, playback);
+  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt);
 }
 frame();
 
-window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };
+window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, highlights, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };

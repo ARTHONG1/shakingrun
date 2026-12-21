@@ -81,7 +81,7 @@ function faceShader(sh) {
 
 const LINKS = 6;
 
-const DIM = {
+export const DIM = {
   hip: 0.95,
   thigh: 0.44, shin: 0.43,
   upper: 0.29, fore: 0.27,
