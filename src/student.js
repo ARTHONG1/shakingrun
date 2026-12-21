@@ -4,6 +4,7 @@ import { ShakeCounter } from './motion.js';
 import { Link } from './net/mqtt.js';
 import * as P from './net/proto.js';
 import { ITEMS, FX } from './items.js';
+import { chaseView } from './chase.js';
 import { mathPhone } from './mathphone.js';
 
 const $ = (id) => document.getElementById(id);
@@ -49,6 +50,7 @@ if (!P.PUBLIC.includes(preferred)) preferred = null;
 let lobby = null;
 let math; // undefined: 첫 STATE 전, null: 흔들기, 설정 객체: 수학
 const freshState = () => link?.active && seenAt != null && performance.now() - seenAt < 4000;
+const chase = typeof matchMedia === 'function' ? chaseView(read, store) : null;
 const quiz = mathPhone(
   () => listed && navigator.onLine !== false && freshState(),
   bytes => link.publish(P.topicUp(me.room), bytes),
@@ -57,7 +59,7 @@ function setMode(config) {
   const same = math === config || (math != null && config != null);
   math = config;
   if (same) return;
-  quiz.reset();
+  quiz.reset(); chase?.reset();
   stopMotion();
   if (me) clearItems();
   $('mathPhone').hidden = !math;
@@ -190,6 +192,7 @@ function connect(room) {
 }
 
 function disconnect(bye) {
+  chase?.reset();
   clearInterval(timer);
   if (bye && link?.active && validTag(me.tag) && seenAt != null) link.publish(P.topicUp(me.room), P.bye(me.id, me.tag));
   link?.stop(); link = null;
@@ -215,7 +218,7 @@ function clearItems() {
   document.body.classList.remove('fever', 'shake', 'frost', 'slow');
 }
 function clearPlay() {
-  clearItems(); stopMotion(); quiz.reset();
+  clearItems(); stopMotion(); quiz.reset(); chase?.reset();
   st = tleft = duration = 0; listed = full = false;
   unlistedAt = null; helloAt = sentAt = -Infinity; sentRaw = -1;
   $('rank').textContent = $('team').textContent = $('teamTotal').textContent = '';
@@ -335,6 +338,7 @@ function recv(b) {
     if (st < 2) $('rank').textContent = $('teamTotal').textContent = '';
     $('vPlay').classList.remove('finding');
     quiz.receive(m, mine, me, full);
+    chase?.receive(m, mine, me.name);
   } else draw();
   netText();
 }

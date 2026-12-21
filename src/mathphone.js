@@ -107,6 +107,12 @@ export function mathPhone(online, publish) {
     if (!ok || (mine.streak + 1) % 3) chime(ok);
   }
   buttons.forEach((b, i) => { b.onclick = () => choose(i); });
+  addEventListener('keydown', e => {
+    if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+        panel.hidden || choices.hidden || !/^[1-4]$/.test(e.key) ||
+        e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    choose(Number(e.key) - 1);
+  });
 
   function tick() {
     if (!state) return;

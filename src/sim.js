@@ -1,3 +1,4 @@
+import { moveMath } from './mathMove.js';
 import { DEFAULT_TIME, feverSeconds } from './timing.js';
 import * as THREE from 'three';
 import { mulberry32, damp, clamp } from './noise.js';
@@ -17,8 +18,7 @@ export const TEAMS = [
 const NAMES = ['하늘', '민준', '서연', '도윤', '지우', '하준', '서윤', '은우', '지호', '수아', '예준', '하린', '시우', '지아', '유준', '채원', '주원', '다은', '건우', '소율', '우진', '윤서', '선우', '아린', '현우', '나은', '연우', '예린', '정우', '사랑'];
 
 export const METERS_PER_STEP = 2.1; // 흔들기 1회 = 2.1m
-export const METERS_PER_ANSWER = 20;
-export const MATH_PACE = 3.6; // 모두 같은 기본 달리기(m/s). 순위와 무관하다.
+export { METERS_PER_ANSWER, MATH_PACE } from './mathMove.js';
 const START_S = 30; // 출발선(아치 바로 앞) 위치
 
 /**
@@ -263,14 +263,7 @@ export class RaceSim {
   mathMove(obj, points, dt, snap) {
     const racing = this.state === 'race';
     const elapsed = racing ? this.stateTime : this.state === 'finish' ? this.duration : 0;
-    const target = points * METERS_PER_ANSWER;
-    if (snap || obj.gain == null) { obj.gain = target; obj.vel = 0; }
-    const gap = Math.max(0, target - obj.gain);
-    const want = this.teamMode ? gap * 2.4 : Math.min(65, gap * 3.2);
-    obj.vel += (want - obj.vel) * damp(this.teamMode ? 5 : 7, dt);
-    obj.gain = Math.min(target, obj.gain + obj.vel * dt);
-    obj.dist = elapsed * MATH_PACE + obj.gain - (obj.row ?? 0) * 2.2;
-    obj.speed = (racing ? MATH_PACE : 0) + obj.vel;
+    moveMath(obj, points, dt, snap, elapsed, racing, this.teamMode);
   }
 
   mathRun(dt, snap = false) {

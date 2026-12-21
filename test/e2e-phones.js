@@ -168,6 +168,9 @@ async (page) => {
       const c = await browser.newContext({ viewport: { width: ph.w, height: ph.h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
         userAgent: `Mozilla/5.0 (${ph.ua}) AppleWebKit/605.1.15 Mobile Safari/604.1` }); ctxs.push(c);
       const p = await c.newPage(); p.on('pageerror', (e) => errors.push(ph.name + ': ' + e.message));
+      p.on('console', e => {
+        if (e.type()==='error' && /Shader Error|WebGLProgram/.test(e.text())) errors.push(e.text().slice(0,500));
+      });
       if (mathRace) await p.addInitScript(() => {
         window.motionRequests = 0;
         Object.defineProperty(window,'DeviceMotionEvent',{configurable:true,value:{requestPermission:async()=>{window.motionRequests++;return 'denied';}}});
@@ -194,6 +197,8 @@ async (page) => {
       await p.getByText(/설원 3반/).first().waitFor({ timeout: 12000 });
       const fits = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
       if (!fits) throw Error(ph.name + ' 화면 가로 넘침');
+      if (await p.evaluate(()=> !document.querySelector('#bChase').hidden || document.querySelector('#chase canvas') ||
+        performance.getEntriesByType('resource').some(r=>r.name.includes('chase3d')))) throw Error('휴대폰 3D 로드');
       ps.push(p);
     }
     for (const p of [t, ...ps]) await p.bringToFront(); // 폰 창을 앞으로
@@ -228,6 +233,7 @@ async (page) => {
       await p.locator('#vJoin.on').waitFor({timeout:8000});
       if (!await p.evaluate(() => !window.__s.me && !document.querySelector('#iRoom').value && !document.querySelector('#iName').value
         && !document.querySelector('#teacher,#piBrand,#resources,a[href*="teacher"]') && !/연구회|애플파이|EDUPLAY/.test(document.body.textContent)
+        && document.querySelector('#chase').hidden && !document.querySelector('#chase canvas')
         && document.querySelector('#teamPick').hidden && !new URLSearchParams(location.search).has('r'))) throw Error('학생 전용 초기 화면 오류');
     };
     const rejoin = async (p, qr) => {
@@ -264,7 +270,9 @@ async (page) => {
         if (nums?.length!==2 || nums[0]<6 || nums[0]>9 || new Set(options).size!==4) throw Error(`구구단 문제 오류 ${prompt} ${options}`);
         const idx = options.indexOf(nums[0]*nums[1]);
         if (idx<0) throw Error('보기 정답 없음');
-        await press(p.locator('#mathChoices button').nth((idx+Number(wrong))%4));
+        const choice = (idx+Number(wrong))%4;
+        if (p===ps[0]) await p.keyboard.press(String(choice+1));
+        else await press(p.locator('#mathChoices button').nth(choice));
         return prompt;
       };
       await Promise.all(ps.map(ready));
@@ -272,6 +280,25 @@ async (page) => {
       await cap('첫 문제를 푸는 동안 모두 0점으로 달리기',1);
       await capture('pace');
       for (const p of ps) if (await p.evaluate(()=>window.motionRequests || document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll('#mathChoices button')].some(b=>b.getBoundingClientRect().bottom>innerHeight+1))) throw Error('센서 요청 또는 수학 화면 넘침');
+      const laptop = ps[0];
+      const checkScene = async (w,h) => {
+        await laptop.setViewportSize({width:w,height:h});
+        await place(laptop,w,h,.7,false,280);
+        await laptop.bringToFront();
+        await laptop.locator('#chase canvas[data-quality]').waitFor({timeout:8000});
+        const dim = await laptop.evaluate(()=>{
+          const rect = s=>document.querySelector(s).getBoundingClientRect(), c=document.querySelector('#chase canvas');
+          return [innerWidth,innerHeight,rect('#vPlay').right,rect('#chase').left,rect('#mathChoices').bottom,c.width*c.height,document.documentElement.scrollWidth];
+        });
+        if (dim[0]!==w || dim[1]!==h || dim[2]>=dim[3] || dim[4]>h+1 || dim[5]>450000 || dim[6]>w) throw Error('노트북 배치 오류 '+dim);
+      };
+      await checkScene(1024,600);
+      await laptop.locator('#bChase').evaluate(b=>b.click());
+      if (await laptop.locator('#chase canvas').count()) throw Error('숨긴 후 캔버스 남음');
+      await laptop.locator('#bChase').evaluate(b=>b.click());
+      await checkScene(1366,768);
+      if (local) { await laptop.screenshot({path:prefix+'-laptop.jpg',quality:95,scale:'css'}); await laptop.__fit(); }
+      await cap('노트북 1024×600, 1366×768 · 오른쪽 3D 경기 및 숨기기',1);
       const [missed] = await Promise.all(ps.map((p,i)=>solve(p,i===0)));
       await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='0,1,1');
       if (!await ps[0].locator('#mathFeedback').textContent().then(x=>x.includes('정답은'))) throw Error('오답 안내 없음');
@@ -282,7 +309,8 @@ async (page) => {
       await t.waitForFunction(()=>window.__game.sim.players[0].streak===3 && window.__game.sim.players[0].stars===1);
       await ps[0].locator('#mathStars').filter({hasText:'★ 1'}).waitFor({timeout:5000});
       await t.locator('.gold-star').first().waitFor({timeout:3000});
-      await capture('star',true);
+      await laptop.locator('#chaseScore').filter({hasText:teamRace?'5점':'4점'}).waitFor({timeout:4000});
+      await capture('star',true); await laptop.__fit();
       await cap('3연속 정답 → 황금별 발동, 정답 3개 + 보너스 1점',1);
       await solve(ps[0]);
       await t.waitForFunction(()=>window.__game.sim.players[0].localSteps===4);
@@ -303,6 +331,15 @@ async (page) => {
         await t.waitForFunction(()=>window.__game.sim.squads.map(q=>q.localSteps).join()==='7,1');
         await ps[0].locator('#teamTotal').filter({hasText:'7점'}).waitFor({timeout:6000});
       }
+      await laptop.locator('#chaseScore').filter({hasText:teamRace?'7점':'6점'}).waitFor({timeout:5000});
+      await laptop.locator('#chase canvas[data-quality]').waitFor({timeout:6000});
+      await laptop.evaluate(()=>document.querySelector('#chase canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+      await laptop.locator('#chaseSimple').waitFor({timeout:4000});
+      await ready(laptop);
+      await laptop.setViewportSize({width:390,height:844});
+      await place(laptop,390,844,PS,true,780);
+      await laptop.locator('#chase').waitFor({state:'hidden'});
+      await cap('숫자키 채점·복귀 점수·그래픽 중단 시 간단 보기·휴대폰 전환',1);
       await t.evaluate(()=>{const s=window.__game.sim;s.stateTime=s.duration-3;});
       await t.locator('#podium.show').waitFor({timeout:15000});
       if (await t.evaluate(()=>window.__game.sim.fever || window.__game.items.on) || errors.length) throw Error('수학 경기 결과 오류 '+errors);

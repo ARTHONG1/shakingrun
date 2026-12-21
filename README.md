@@ -22,6 +22,6 @@
 npm install
 npm run dev        # http://localhost:5180/
 npm test           # QR·네트워크 검사
-npm run build      # dist/index.html, dist/s.html
+npm run build      # dist/index.html, dist/s.html, dist/assets/ (학생용 코드와 수학 3D 모듈 포함)
 node test/bots.mjs 1234 35   # 가상 학생 35명
 ```

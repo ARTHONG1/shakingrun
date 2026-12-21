@@ -1,11 +1,11 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-// npm run build → 교사 화면 dist/index.html, npm run build:s → 학생 폰 dist/s.html (각각 한 파일, 외부 자원 없음)
+// 교사는 단일 파일, 학생은 수학 대화면에서만 3D 모듈을 지연 로드한다.
 const page = process.env.PAGE || 'index';
 export default defineConfig({
   base: './',
-  plugins: [viteSingleFile()],
+  plugins: page === 'index' ? [viteSingleFile()] : [],
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 2000,

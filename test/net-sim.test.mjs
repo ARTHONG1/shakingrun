@@ -5,6 +5,7 @@ import { Room, savedRoom } from '../src/net/room.js';
 import { reserve } from '../src/net/reserve.js';
 import { Link } from '../src/net/mqtt.js';
 import * as P from '../src/net/proto.js';
+import { standings, nearby } from '../src/chaseState.js';
 import { Track } from '../src/world/terrain.js';
 import { RaceSim, MATH_PACE } from '../src/sim.js';
 import { TOPICS, question } from '../src/math.js';
@@ -373,4 +374,23 @@ test('30명 입장, 충돌, 점수 유실·중복·위조, 학생 및 교사 복
   assert.equal(restored.simP(id).localSteps,4); assert.equal(restored.studentUrl, teacher.studentUrl);
   for (const l of [...phones, window.__s.link,restored.link]) l.stop();
   assert.equal(sockets.size,0);
+});
+
+
+test('노트북 수학: 전원 점수와 황금별로 순위를 정하고 근처 레인만 유지', () => {
+  const list = Array.from({length:40}, (_,i) => ({id:i+1,team:i%8,raw:i,stars:0}));
+  const mine = list[17]; mine.stars = 1;
+  const solo = standings({list,teams:1}, mine);
+  assert.deepEqual([solo.rank, solo.tied, solo.own.points, solo.gap],[22,true,18,21]);
+  const first = nearby(solo,new Map(),false);
+  assert.equal(first.length,9); assert.equal(first[0].key,mine.id);
+  const lanes = new Map(first.map(r=>[r.key,{lane:r.lane}]));
+  const low = nearby(solo,lanes,true);
+  assert.equal(low.length,5);
+  assert.deepEqual(low.map(r=>r.lane),[0,-1,1,-2,2]);
+  for (const r of low) assert.equal(r.lane,lanes.get(r.key).lane);
+  const team = standings({list,teams:8}, mine);
+  assert.deepEqual([team.rank,team.own.points,team.rows[0].points,team.gap],[7,86,115,29]);
+  assert.equal(nearby(team,new Map(),false).length,3);
+  assert.equal(nearby(team,new Map(),true).length,2);
 });

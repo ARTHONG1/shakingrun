@@ -108,3 +108,50 @@
   #mathSheet { min-height: 92px; }
   #mathStats strong { font-size: 18px; }
 }
+
+/* 노트북 수학 경기: 답안은 왼쪽, 개인 추격 카메라는 오른쪽. */
+#bChase { flex: none; margin-left: auto; font-size: 13px; padding: 10px; border: 1px solid #81c4ff80;
+  border-radius: 12px; color: #cff2ff; background: #254f87; box-shadow: none; }
+#bChase:not([hidden]) + #bLeave { margin-left: 0; }
+#chase { position: relative; width: min(57vw, 1020px); height: min(90dvh, 820px, 56vw);
+  border-radius: 26px; border: 1px solid #daeeff9e; overflow: hidden; font-variant-numeric: tabular-nums;
+  background: radial-gradient(ellipse at 50% 80%,#427dbc,#102750); box-shadow: 0 12px 30px #06153755; }
+#chaseScene, #chase canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#chaseTop, #chaseBottom { position: absolute; left: 18px; right: 18px; display: flex; align-items: center;
+  gap: 12px; color: white; font-weight: 800; text-shadow: 0 1px 3px #0006; }
+#chaseTop { top: 18px; justify-content: space-between; }
+#chaseTop > *, #chaseBottom { border: 1px solid #c5e7ff66; background: #091d42e6; border-radius: 18px; padding: 10px 16px; }
+#chaseName { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+#chaseName::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--jersey); border: 2px solid white; }
+#chaseMode { font-size: 14px; color: #d5f2ff; }
+#chaseBottom { bottom: 18px; }
+#chaseRank { font-size: clamp(22px, 2.2vw, 34px); color: #ffdf76; }
+#chaseGap { color: #d5f2ff; }
+#chaseScore { margin-left: auto; font-size: 22px; }
+#chaseSimple { position: absolute; top: 50%; width: 100%; transform: translateY(-50%); white-space: pre;
+  line-height: 2.1; font-size: clamp(20px, 2.3vw, 34px); font-weight: 800; }
+@media (min-width: 960px) and (min-height: 560px) and (orientation: landscape) {
+  main:has(#chase:not([hidden])) { gap: 1.5vw; padding: 12px; }
+  main:has(#chase:not([hidden])) #vPlay.math.on { width: min(39vw, 570px); }
+  #mathChoices button::before { content: attr(aria-keyshortcuts); position: absolute; left: 6px; top: 6px;
+    font-size: 14px; line-height: 20px; width: 20px; border-radius: 6px; background: #d2e5ff; color: #235898; box-shadow: 0 2px #a5c5ee; }
+  #mathChoices button { padding: 16px 5px 7px; font-size: min(4vw, 44px); }
+  #mathChoices.medium button { font-size: min(2.95vw, 34px); }
+  #mathChoices.long button { font-size: min(2.1vw, 24px); }
+  #mathPrompt { font-size: min(4.6vw, 56px); }
+  #mathPrompt.medium { font-size: min(3.3vw, 38px); }
+  #mathPrompt.long { font-size: min(2.4vw, 28px); }
+  #mathFeedback { font-size: min(1.7vw, 20px); }
+  #vPlay.math.on { --gap: clamp(6px, 1.15vh, 12px); }
+  #mathChoices button { min-height: min(12.5vh, 122px); }
+  #mathSheet { min-height: min(22vh, 200px); padding-block: 9px; }
+}
+@media (min-width: 960px) and (min-height: 560px) and (max-height: 640px) {
+  #mathSheet { gap: 2px; padding-block: 5px; min-height: 114px; }
+  #mathPrompt { font-size: 38px; }
+  #mathPrompt.medium { font-size: 30px; }
+  #mathPrompt.long { font-size: 22px; }
+  #mathFeedback { font-size: 15px; }
+  .math #teamTotal { padding: 0; }
+  #mathChoices button { font-size: 34px; }
+}

@@ -1,0 +1,145 @@
+import * as THREE from 'three';
+import { Runners } from './runners.js';
+import { TeamSleds } from './sleds.js';
+import { TEAM_COLORS } from './net/proto.js';
+import { buildSnow } from './chaseSnow.js';
+import { nearby } from './chaseState.js';
+import { moveMath } from './mathMove.js';
+
+// 점수 기준 거리는 그대로 두고, 카메라에 잡히는 상대 위치만 원근 압축한다.
+function offset(delta) {
+  return delta > 0 ? 5 * Math.log1p(delta / 5) : -5 * Math.tanh(-delta / 42);
+}
+
+export function createRace(container, fallback) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power' });
+  if (!context) throw Error('WebGL2 unavailable');
+  const gl = new THREE.WebGLRenderer({ canvas, context });
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, 1, .1, 110);
+  const sun = new THREE.DirectionalLight(0xffedd4, 2.1);
+  sun.position.set(5, 9, 4);
+  scene.add(sun, new THREE.HemisphereLight(0xfff8ff, 0xc7dfff, 1.95));
+  const snow = buildSnow(scene);
+  const runners = new Runners(9);
+  runners.tags.visible = false;
+  scene.add(runners.group);
+  const sim = {}, sleds = new TeamSleds(scene, sim);
+  let frame, stopped = false, low = false, last = 0, time = 0, elapsed = 0;
+  let view, roster, active = new Map(), athletes = [], sampleStart = 0, samples = 0;
+  const lost = e => { e.preventDefault(); fallback(); };
+  canvas.addEventListener('webglcontextlost', lost);
+  container.append(canvas);
+
+  function receive(next) {
+    const { m, table, mine, name } = next;
+    const reset = !view || view.m.round !== m.round || view.m.st > m.st || view.m.teams !== m.teams ||
+      next.at - view.at > 4000 || view.mine.team !== mine.team;
+    if (reset) { active.clear(); elapsed = sampleStart = 0; }
+    view = next;
+    const old = new Map(athletes.map(p => [p.id, p]));
+    const visible = nearby(table, active, low);
+    const team = table.team;
+    // 자기 선수는 반드시 첫 줄에 둔다. 팀원 수와 관계없이 최대 4 + 2 + 2명만 표현한다.
+    const squads = visible.map(({ key, points, members, lane }) => {
+      const row = active.get(key) ?? { key, y: 0, yaw: Math.PI };
+      const own = lane === 0;
+      const color = new THREE.Color(TEAM_COLORS[team ? key : own ? 1 : [0,2,3,4,5,6][key % 6]]);
+      Object.assign(row, { teamIdx: key, points, color, lane, x: lane * (team ? 4.1 : 1.68) });
+      const pullers = [...members].sort((a,b) => Number(b.id === mine.id) - Number(a.id === mine.id) || a.id - b.id);
+      row.members = pullers.slice(0, own && !low ? 4 : 2).map(p => {
+        const prev = !reset && old.get(p.id);
+        const me = p.id === mine.id;
+        const runner = prev || { phase: p.id % 6, y: 0, yaw: Math.PI, boost: 0, starTime: 0 };
+        if (prev && m.st === 2 && p.raw > prev.raw) runner.boost = 1;
+        if (prev && m.st === 2 && p.stars > prev.stars) runner.starTime = 1.8;
+        return Object.assign(runner, { id: p.id, raw: p.raw, stars: p.stars, streak: p.streak,
+          name: me ? name : team ? `${key+1}팀` : '★', color, skin: p.id % 6, pulling: team });
+      });
+      return row;
+    });
+    active = new Map(squads.map(s => [s.key, s]));
+    Object.assign(sim, { teamMode: team, teamCount: m.teams, squads });
+    athletes = squads.flatMap(s => s.members);
+    const signature = athletes.map(p => `${p.id}:${p.color.getHex()}:${p.name}`).join('|');
+    if (signature !== roster) { runners.setColors(athletes); roster = signature; }
+    camera.position.set(0, team ? 5.6 : 3.3, team ? 9.7 : 6.4);
+    camera.lookAt(0, team ? 1.05 : 1.15, team ? -5.8 : -4.8);
+  }
+
+  function draw(now, dt) {
+    const { m, at } = view, { teamMode: team, squads } = sim;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (!w || !h) return;
+    const scale = Math.min(1, Math.sqrt((low ? 190000 : 450000) / (w*h)));
+    const width = Math.floor(w * scale), height = Math.floor(h * scale);
+    if (canvas.width !== width || canvas.height !== height) {
+      gl.setSize(width, height, false);
+      camera.aspect = width / height; camera.updateProjectionMatrix();
+    }
+    time += dt;
+    const age = Math.max(0, (now-at)/1000);
+    const racing = m.st === 2 && age < 4 && age < m.tleft;
+    if (m.st >= 2) elapsed = Math.max(elapsed, Math.min(m.duration, m.duration - m.tleft + Math.min(age, 4)));
+    const own = squads[0];
+    for (const row of squads) {
+      moveMath(row, row.points, dt, m.st !== 2, elapsed, racing, team);
+      row.z = -offset(row.dist - own.dist);
+      row.members.forEach((p,i) => {
+        const pair = team && (i % 2 || i+1 < row.members.length);
+        p.x = row.x + (pair ? (i % 2 ? .65 : -.65) : 0);
+        p.z = row.z - (team ? 3.6 + Math.floor(i/2)*1.85 : 0);
+        p.speed = row.speed;
+        p.pose = racing ? 'run' : m.st === 1 ? 'ready' : m.st === 3 ? 'win' : 'idle';
+        if (racing) p.phase += (1.4 + Math.min(p.speed, 15)*.17) * Math.PI * dt;
+        p.glow = p.boost = Math.max(0, p.boost - dt*.85);
+        p.starTime = Math.max(0, p.starTime - dt);
+      });
+    }
+    snow(own.dist, time, low);
+    runners.update(athletes, time);
+    sleds.update(dt, time);
+    gl.render(scene, camera);
+    if (!canvas.dataset.quality) canvas.dataset.quality = low ? 'low' : 'normal';
+  }
+
+  function loop(now) {
+    if (stopped) return;
+    frame = requestAnimationFrame(loop);
+    if (!view || document.hidden || now - last > 1000) sampleStart = 0;
+    if (!view || document.hidden) return;
+    const race = view.m.st === 2 && now - view.at < 4000;
+    const fps = race ? (low ? 18 : 30) : 10;
+    if (now - last < 1000/fps - .5) return;
+    const dt = Math.min(.1, (now-last)/1000);
+    last = now;
+    try {
+      draw(now, dt);
+      if (!race || !sampleStart) { sampleStart = race ? now : 0; samples = 0; return; }
+      samples++;
+      if (now - sampleStart >= 3000) {
+        const rate = 1000 * samples / (now - sampleStart);
+        sampleStart = 0;
+        if (low && rate < 9) fallback();
+        else if (!low && rate < 19) {
+          low = true; canvas.dataset.quality = 'low'; receive(view);
+        }
+      }
+    } catch { fallback(); }
+  }
+  frame = requestAnimationFrame(loop);
+  function dispose() {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(frame);
+    canvas.removeEventListener('webglcontextlost', lost);
+    scene.traverse(mesh => {
+      if (mesh.isInstancedMesh) mesh.dispose();
+      mesh.geometry?.dispose();
+      mesh.material?.dispose();
+    });
+    runners.atlas.tex.dispose();
+    gl.dispose(); gl.forceContextLoss(); canvas.remove();
+  }
+  return { receive, dispose };
+}

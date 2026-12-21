@@ -135,7 +135,7 @@
     </form>
   </section>
   <section id="vPlay" class="glass">
-    <div id="net"><span id="dot"></span><span id="netT" role="status">연결 준비</span><button id="bLeave">방 바꾸기</button></div>
+    <div id="net"><span id="dot"></span><span id="netT" role="status">연결 준비</span><button id="bChase" hidden aria-controls="chase" aria-expanded="false">경주 보기</button><button id="bLeave">방 바꾸기</button></div>
     <div id="netHelp" class="warn" role="status"></div>
     <div id="player"><div id="me"></div><div id="team"></div></div>
     <div id="msg">입장하는 중…</div>
@@ -157,8 +157,8 @@
         <div id="mathFeedback" role="status"></div>
       </div>
       <div id="mathChoices" role="group" aria-labelledby="mathPrompt" hidden>
-        <button type="button" disabled></button><button type="button" disabled></button>
-        <button type="button" disabled></button><button type="button" disabled></button>
+        <button type="button" aria-keyshortcuts="1" disabled></button><button type="button" aria-keyshortcuts="2" disabled></button>
+        <button type="button" aria-keyshortcuts="3" disabled></button><button type="button" aria-keyshortcuts="4" disabled></button>
       </div>
     </div>
     <div id="fx"></div>
@@ -166,6 +166,12 @@
     <button id="bMotion" hidden>흔들기 센서 켜기</button>
     <div class="warn" id="pWarn"></div>
   </section>
+  <aside id="chase" hidden aria-label="내 경기 화면">
+    <div id="chaseScene"></div>
+    <div id="chaseTop"><strong id="chaseName"></strong><span id="chaseMode"></span></div>
+    <div id="chaseSimple" hidden></div>
+    <div id="chaseBottom"><strong id="chaseRank"></strong><span id="chaseGap"></span><b id="chaseScore"></b></div>
+  </aside>
 </main>
 <script type="module" src="/src/student.js"></script>
 </body>
