@@ -125,7 +125,7 @@ export class Room {
     this.sim.setRoster(this.order.map((id) => {
       const p = this.players.get(id);
       if (this.math) p.quiz ??= startQuiz(id);
-      return { id, name:p.name, team:p.team, score:p.score, streak:p.quiz?.streak };
+      return { id, name:p.name, team:p.team, score:p.score, streak:p.quiz?.streak, stars:p.quiz?.stars };
     }), this.teams);
     this.onRoster?.();
   }
@@ -171,6 +171,7 @@ export class Room {
       if (grade(this.math,q,m.choice,stamp)) {
         sp.localSteps = p.score = ++p.raw;
         sp.boost = 1;
+        if (q.stars > sp.stars) { sp.stars = q.stars; sp.starTime = 1.8; }
       }
       sp.streak = q.streak;
       this.mathDirty = true;
@@ -238,7 +239,7 @@ export class Room {
       const entry = { id:sp.id, rank:i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
       if (this.math) {
         const q = this.players.get(sp.id).quiz;
-        Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, review:q.review, wait:q.until-stamp });
+        Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, stars:sp.stars, review:q.review, wait:q.until-stamp });
       }
       return entry;
     });

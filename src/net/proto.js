@@ -85,7 +85,7 @@ export function state(round, st, tleft, teams, tag, list, math = null, duration 
   const n = Math.min(list.length, MAX_PLAYERS);
   const base = 9 + n * 8;
   // 1분은 기존 형식. 다른 흔들기 경기는 끝에 전체 시간(초)을 1바이트로 넣어 도중 재접속도 지원한다.
-  const extra = math ? 5 + math.topics.length + 10*n : Number(duration !== DEFAULT_TIME);
+  const extra = math ? 5 + math.topics.length + 11*n : Number(duration !== DEFAULT_TIME);
   const b = new Uint8Array(base + extra), v = new DataView(b.buffer);
   if (!math && extra) b[base] = duration;
   b[0] = 10; b[1] = round; b[2] = st; v.setUint16(3, Math.max(0, Math.round(tleft * 10)), true); b[5] = teams; v.setUint16(6, tag, true); b[8] = n;
@@ -96,10 +96,12 @@ export function state(round, st, tleft, teams, tag, list, math = null, duration 
   if (math) {
     b[5] |= 128; // 수학 STATE 표시
     const mask = math.tables.reduce((bits,d) => bits | (1 << (d-2)),0);
-    b.set([math.grade, math.level, math.duration/60, mask, math.topics.length, ...math.topics],base);
+    b.set([math.grade, math.level, (math.duration/60) | 128, mask, math.topics.length, ...math.topics],base);
     let o = base + 5 + math.topics.length;
-    for (let i=0; i<n; i++,o+=10) {
+    for (let i=0; i<n; i++,o+=11) {
       const p = list[i];
+      // 최대 5분, 정답 간격 400ms: 황금별은 최대 250개. 실제 정답 수(raw)는 보존한다.
+      b[o+10] = p.stars ?? 0;
       v.setUint16(o,p.seq,true); v.setUint32(o+2,p.seed,true); v.setUint16(o+6,p.streak,true);
       v.setUint16(o+8,Math.min(2000,Math.max(0,Math.ceil(p.wait))) | (p.review ? 32768 : 0),true);
     }
@@ -139,23 +141,26 @@ export function decode(b) {
   if (t === 10 && b.length >= 9 && b[2] <= 3 && b[8] <= MAX_PLAYERS) {
     const teams = b[5] & 127, n = b[8], base = 9 + n*8, list = [];
     if (teams < 1 || teams > 8 || b.length < base) return null;
-    let math = null, q = base;
+    let math = null, q = base, stride = 10;
     if (b[5] & 128) {
       q += 5 + b[base+4];
-      if (b.length !== q + n*10) return null;
+      // 수학 시간의 상위 비트가 0인 이전 방은 황금별 없이 읽는다.
+      if (b[base+2] & 128) stride = 11;
+      if (b.length !== q + n*stride) return null;
       const tables = [2,3,4,5,6,7,8,9].filter(d => b[base+3] & (1 << (d-2)));
-      math = { grade:b[base], level:b[base+1], duration:b[base+2]*60, tables, topics:[...b.subarray(base+5,q)] };
+      math = { grade:b[base], level:b[base+1], duration:(b[base+2] & 127)*60, tables, topics:[...b.subarray(base+5,q)] };
       if (!validMath(math)) return null;
     } else if (b.length !== base && (b.length !== base + 1 || !SHAKE_TIMES.includes(b[base]))) return null;
     const duration = math?.duration ?? b[base] ?? DEFAULT_TIME;
-    for (let i=0; i<n; i++, q+=10) {
+    for (let i=0; i<n; i++, q+=stride) {
       const o = 9 + i*8;
       if (!b[o+4] || b[o+4] > n || b[o+5] >= teams) return null;
       const p = { id:v.getUint32(o,true), rank:b[o+4], team:b[o+5], raw:v.getUint16(o+6,true) };
       if (math) {
         const flags = v.getUint16(q+8,true);
         Object.assign(p,{ seq:v.getUint16(q,true), seed:v.getUint32(q+2,true), streak:v.getUint16(q+6,true), wait:flags & 32767, review:!!(flags & 32768) });
-        if (p.wait > 2000 || p.streak > p.raw || p.raw > p.seq) return null;
+        p.stars = stride === 11 ? b[q+10] : 0;
+        if (p.stars * 3 > p.raw || p.wait > 2000 || p.streak > p.raw || p.raw > p.seq) return null;
       }
       list.push(p);
     }

@@ -98,7 +98,12 @@
 #hud.math-mode .dot { box-shadow: none; flex: none; }
 #hud.math-mode :is(.nm, .squad-results strong) { overflow: hidden; text-overflow: ellipsis; }
 #hud.math-mode .m { opacity: 1; font-size: 17px; font-weight: 900; }
-#hud.math-mode .row.glow { background-color: #58e5cf30; }
+#hud.math-mode :is(.row.gold-star, .squad-row.gold-star) {
+  background: linear-gradient(110deg, #855319, #443219); box-shadow: inset 0 0 0 2px #ffdd71;
+}
+#hud.math-mode .gold-star :is(.m, b) { color: #fff1a4; }
+#hud.math-mode .gold-star .streak { background: #ffe991; color: #583208; }
+#hud.math-mode .row.glow:not(.gold-star) { background-color: #58e5cf30; }
 #hud.math-mode .streak { font-weight: 850; font-size: 11px; padding: 2px 5px; border-radius: 6px; background: #83d9ff; color: #082849; }
 #hud.math-mode .streak:empty { display: none; }
 #hud.math-mode .streak[data-tier="5"] { background: #ffda77; }

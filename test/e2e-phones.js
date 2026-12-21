@@ -219,15 +219,28 @@ async (page) => {
         return prompt;
       };
       await Promise.all(ps.map(ready));
+      const capture = async (name, phone = false) => {
+        if (!BASE.startsWith('http://localhost:')) return;
+        const base = `.playwright-cli/math-${teamRace?'team':'solo'}-${name}`;
+        await t.screenshot({path:base+'.jpg',quality:90,style:'#e2eCap{display:none!important}'});
+        if (phone) await ps[0].screenshot({path:base+'-phone.jpg',quality:90});
+      };
+      await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.dist>3 && p.pose==='run' && p.speed>0 && !p.localSteps),null,{timeout:8000});
+      await cap('첫 문제를 푸는 동안 모두 0점으로 달리기',1);
+      await capture('pace');
       for (const p of ps) if (await p.evaluate(()=>window.motionRequests || document.documentElement.scrollWidth>innerWidth || [...document.querySelectorAll('#mathChoices button')].some(b=>b.getBoundingClientRect().bottom>innerHeight+1))) throw Error('센서 요청 또는 수학 화면 넘침');
       const [missed] = await Promise.all(ps.map((p,i)=>solve(p,i===0)));
       await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='0,1,1');
       if (!await ps[0].locator('#mathFeedback').textContent().then(x=>x.includes('정답은'))) throw Error('오답 안내 없음');
-      await cap('오답은 0점, 정답만 전진 · 오답 복습 기다리기',1);
+      await cap('오답은 기본 달리기, 정답은 가속 · 오답 복습 기다리기',1);
       for(let i=0;i<3;i++) await solve(ps[0]);
       await ready(ps[0]);
       if (await ps[0].locator('#mathPrompt').textContent() !== missed) throw Error('오답 재출제 실패');
-      await t.waitForFunction(()=>window.__game.sim.players[0].streak===3);
+      await t.waitForFunction(()=>window.__game.sim.players[0].streak===3 && window.__game.sim.players[0].stars===1);
+      await ps[0].locator('#mathStars').filter({hasText:'★ 1'}).waitFor({timeout:5000});
+      await t.locator('.gold-star').first().waitFor({timeout:3000});
+      await capture('star',true);
+      await cap('3연속 정답 → 황금별 발동, 정답 3개 + 보너스 1점',1);
       await solve(ps[0]);
       await t.waitForFunction(()=>window.__game.sim.players[0].localSteps===4);
       await ready(ps[0]);
@@ -238,16 +251,23 @@ async (page) => {
       await t.waitForFunction(()=>window.__game?.sim?.math && window.__game.sim.players[0].streak===4);
       await solve(ps[0]);
       await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='5,1,1');
-      if (teamRace) await t.waitForFunction(()=>window.__game.sim.squads.map(q=>q.localSteps).join()==='6,1');
+      await t.waitForFunction(()=>window.__game.sim.players[0].steps===6 && window.__game.sim.players[0].stars===1);
+      if (teamRace) {
+        await t.waitForFunction(()=>window.__game.sim.squads.map(q=>q.localSteps).join()==='7,1');
+        await ps[0].locator('#teamTotal').filter({hasText:'7점'}).waitFor({timeout:6000});
+      }
       await t.evaluate(()=>{const s=window.__game.sim;s.stateTime=s.duration-3;});
       await t.locator('#podium.show').waitFor({timeout:15000});
       if (await t.evaluate(()=>window.__game.sim.fever || window.__game.items.on) || errors.length) throw Error('수학 경기 결과 오류 '+errors);
       await Promise.all(ps.map(p=>p.locator('#mathStatus').filter({hasText:'경기 끝'}).waitFor({timeout:6000})));
       const podiumText = await t.locator('#podium').innerText();
       if (!podiumText.includes('정답') || (!teamRace && !podiumText.includes('공동'))) throw Error('수학 시상대 오류 '+podiumText);
-      await cap('오답 복습·연속 정답·양쪽 재접속·결과 발표 '+(teamRace?'팀 합계 6/1':'개인 5/1/1'),1);
+      if (!podiumText.includes(teamRace?'7점':'6점') || !podiumText.includes('★1')) throw Error('황금별 점수 누락 '+podiumText);
+      await ps[0].locator('#mathFeedback').filter({hasText:'5개 정답 + 황금별 1개 = 6점'}).waitFor({timeout:5000});
+      await capture('finish',true);
+      await cap('오답 복습·황금별·양쪽 재접속·결과 발표 '+(teamRace?'팀 합계 7/1':'개인 6/1/1'),1);
       await t.keyboard.press('r');
-      await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.streak));
+      await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.streak && !p.stars));
       return '통과 (수학 '+(teamRace?'팀전':'개인전')+')\n'+log.join('\n');
     }
     await Promise.all(ps.map((p) => p.getByText(/흔들어!/).waitFor({ timeout: 10000 })));

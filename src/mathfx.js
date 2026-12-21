@@ -7,7 +7,7 @@ const LANES = 5, SPARKS = 8, BURST = 12;
 function trailGeometry() {
   const xyz = [], index = [];
   // x = 꼬리 방향 진행률, y = 양 가장자리, z = 리본/별 번호
-  for (let id = 0; id < LANES + SPARKS + BURST; id++) {
+  for (let id = 0; id <= LANES + SPARKS + BURST; id++) {
     const segments = id < LANES ? 8 : 1;
     for (let i = 0; i <= segments; i++) {
       const k = xyz.length / 3;
@@ -22,7 +22,7 @@ function trailGeometry() {
 }
 
 const vertexShader = /* glsl */ `
-  attribute vec3 aBoost; // 잔여 에너지, 연속 정답, 선수별 위상
+  attribute vec4 aBoost; // 잔여 에너지, 연속 정답, 선수별 위상, 황금별 잔여 시간
   varying vec2 vUv;
   varying vec4 vTint;
   varying float vStar;
@@ -33,6 +33,19 @@ const vertexShader = /* glsl */ `
   void main() {
     float b = aBoost.x, age = 1. - b, streak = aBoost.y, phase = aBoost.z;
     float id = position.z;
+    // 마지막 한 장은 카메라를 향하는 황금별. 이름표 옆에서 떠오른다.
+    if (id == ${LANES + SPARKS + BURST}.0) {
+      float left = aBoost.w;
+      if (left <= 0.) { gl_Position = vec4(2.,2.,2.,1.); return; }
+      vec4 v = modelViewMatrix * instanceMatrix * vec4(0.,1.75,0.,1.);
+      float k = clamp(-v.z/17., 1., 4.);
+      vUv = vec2(position.x*2.-1.,position.y);
+      v.xy += (vec2(.84,.28+.35*(1.8-left)) + vUv*(.51+.05*sin(9.*left))) * k;
+      vStar = 2.;
+      vTint = vec4(1.,.68,.04,smoothstep(0.,.38,left)*smoothstep(1.2,3.,-v.z));
+      gl_Position = projectionMatrix * v;
+      return;
+    }
     bool burst = id >= ${LANES + SPARKS}.0;
     float count = streak >= 10. ? 5. : streak >= 5. ? 4. : streak >= 3. ? 3. : 2.;
     vStar = step(${LANES}.0, id);
@@ -44,6 +57,7 @@ const vertexShader = /* glsl */ `
                 streak >= 5. ? mix(vec3(1.,0.26,0.01), vec3(1.,0.79,0.04), mod(id,2.)) :
                 streak >= 3. ? mix(vec3(0.02,0.18,1.), vec3(0.02,0.72,1.), mod(id,2.)) :
                                vec3(0.08,0.94,0.63);
+    if (aBoost.w > 0.) tint = mix(vec3(1.,.31,.01), vec3(1.,.86,.14), mod(id,2.));
     mat4 mv = modelViewMatrix * instanceMatrix;
     float alpha = smoothstep(0., 0.52, b);
     float reach = (1.4 + count * 0.75) * (0.32 + 0.68 * b) * (0.55 + 0.45 * smoothstep(0., 0.13, age));
@@ -87,6 +101,16 @@ const fragmentShader = /* glsl */ `
   varying float vStar;
   void main() {
     vec2 p = abs(vUv);
+    if (vStar > 1.5) {
+      // 원 둘레를 다섯 구간으로 접어 별의 꼭짓점과 안쪽 모서리를 잇는다.
+      float angle = abs(mod(atan(vUv.x,vUv.y)+.628319,1.256637)-.628319);
+      float edge = length(vUv) * (cos(angle) + 2.57*sin(angle));
+      vec3 gold = mix(vec3(1.,.37,.01),vec3(1.,.94,.18),smoothstep(-.7,.55,vUv.y));
+      gold = mix(gold,vec3(1.,.97,.74),smoothstep(.77,.83,edge));
+      gl_FragColor = vec4(gold, vTint.a*(1.-smoothstep(.91,.99,edge)));
+      #include <colorspace_fragment>
+      return;
+    }
     float d = vStar > 0.5 ? p.x + p.y + 3.8 * p.x * p.y : p.y;
     float rim = 1. - smoothstep(0.08, 1., d);
     float core = 1. - smoothstep(0., 0.4, d);
@@ -98,7 +122,7 @@ const fragmentShader = /* glsl */ `
 export class MathFX {
   constructor(capacity) {
     const geo = trailGeometry();
-    this.boost = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.boost = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aBoost', this.boost);
     const material = new THREE.ShaderMaterial({
       vertexShader, fragmentShader, transparent: true, depthWrite: false,
@@ -115,7 +139,7 @@ export class MathFX {
   add(root, player, i) {
     const slot = this.mesh.count++;
     this.mesh.setMatrixAt(slot, root);
-    this.boost.setXYZ(slot, player.boost, player.streak, i * 1.73);
+    this.boost.setXYZW(slot, player.boost, player.streak, i * 1.73, player.starTime);
   }
 
   flush() {

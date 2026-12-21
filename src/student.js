@@ -62,7 +62,7 @@ function setMode(config) {
   $('mathPhone').hidden = !math;
   $('vPlay').classList.toggle('math', !!math);
   $('vPlay').classList.remove('finding');
-  $('joinHint').textContent = math ? '보기 4개 중 정답을 눌러요. 맞히면 앞으로 달려요!'
+  $('joinHint').textContent = math ? '정답을 맞히면 가속! 3연속 정답마다 황금별 보너스!'
     : math === null ? '휴대폰을 두 손으로 꼭 잡고\n제자리에서 가볍게 흔들어요.'
     : '방 번호를 입력하면 경기 방식을 알려 드려요.';
 }
@@ -298,11 +298,11 @@ function recv(b) {
     t.style.background = P.TEAM_COLORS[mine.team];
     if (m.teams > 1) {
       const totals = new Map();
-      for (const p of m.list) totals.set(p.team, (totals.get(p.team) || 0) + p.raw);
+      for (const p of m.list) totals.set(p.team, (totals.get(p.team) || 0) + p.raw + (p.stars ?? 0));
       const total = totals.get(team), scores = [...totals.values()];
       const rank = 1 + scores.filter(n => n > total).length;
       const tie = scores.filter(n => n === total).length > 1;
-      $('teamTotal').textContent = math ? `팀 정답 ${total}개` : `우리 팀 합계 ${total}회`;
+      $('teamTotal').textContent = math ? `우리 팀 ${total}점` : `우리 팀 합계 ${total}회`;
       $('rank').textContent = `우리 팀 ${tie ? '공동 ' : ''}${rank}등 / ${totals.size}팀`;
     } else {
       $('teamTotal').textContent = '';

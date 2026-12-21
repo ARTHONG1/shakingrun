@@ -52,7 +52,7 @@ for (let n = 2; n <= 8; n++) {
   }
 }
 console.log('Camera: 40 runners, 2–8 teams, lead sled framing OK');
-// 수학은 중간에 멈췄다가 같은 프레임에 정답이 몰릴 수 있다.
+// 수학은 기본 속도로 달리다가 같은 프레임에 정답이 몰릴 수 있다.
 for (const count of [1,2,4,8]) {
   const {sim,camera,director} = setup(0);
   camera.aspect = 4/3;

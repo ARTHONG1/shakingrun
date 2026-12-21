@@ -7,7 +7,7 @@ import { METERS_PER_STEP } from './sim.js';
 const $ = (id) => document.getElementById(id);
 const isTied = (list, i) => list[i - 1]?.rank === list[i].rank || list[i + 1]?.rank === list[i].rank;
 const placeLabel = (rank, tied) => `${tied ? '공동 ' : ''}${rank}위`;
-const correctCount = (n) => `${n.toLocaleString('ko-KR')}개`;
+const mathScore = (points, stars) => `${points}점${stars ? ` · ★${stars}` : ''}`;
 
 export class HUD {
   constructor(sim) {
@@ -54,8 +54,8 @@ export class HUD {
     this.rosterVersion = s.rosterVersion;
     el.root.classList.toggle('math-mode', !!s.math);
     el.title.textContent = s.math ? `${s.math.grade}학년 · 수학 레이스` : this.baseTitle;
-    el.left.querySelector('h3').textContent = s.math ? '개인 순위 · 정답 수' : '개인 순위';
-    el.right.querySelector('h3').textContent = s.math ? '팀 순위 · 정답 합계' : '팀 순위 · 흔들기 합계';
+    el.left.querySelector('h3').textContent = s.math ? '개인 순위 · 정답 + ★' : '개인 순위';
+    el.right.querySelector('h3').textContent = s.math ? '팀 순위 · 정답 + ★' : '팀 순위 · 흔들기 합계';
     el.board.style.height = s.math ? `calc(var(--row-step) * ${Math.min(8, s.players.length)})` : '';
     el.root.classList.toggle('team-mode', this.teamMode);
     el.left.hidden = this.teamMode;
@@ -122,6 +122,14 @@ export class HUD {
         e.row.dataset.rank = q.rank;
         changed = true;
       }
+      if (this.mathGrade) {
+        const active = this.sim.state === 'race' && q.members.some(p => p.starTime > 0);
+        e.row.classList.toggle('gold-star', active);
+        if (e.active !== active) {
+          e.active = active;
+          e.tag.textContent = active ? `★ ${q.name} +1` : q.name;
+        }
+      }
       const total = Math.floor(q.localSteps);
       if (e.max !== max || e.total !== total) {
         e.max = max;
@@ -129,7 +137,7 @@ export class HUD {
       }
       if (e.total !== total) {
         e.total = total;
-        e.score.textContent = this.mathGrade ? correctCount(total) : `${total.toLocaleString('ko-KR')}회`;
+        e.score.textContent = this.mathGrade ? mathScore(total, q.stars) : `${total.toLocaleString('ko-KR')}회`;
         changed = true;
       }
     });
@@ -183,7 +191,7 @@ export class HUD {
 
     if (s.state !== this._state) {
       this._state = s.state;
-      el.state.textContent = { intro: '대기 중 · 스페이스로 출발', countdown: '준비!', race: s.math ? '정답을 맞혀 달려요!' : '흔들어!', finish: '경기 종료' }[s.state];
+      el.state.textContent = { intro: '대기 중 · 스페이스로 출발', countdown: '준비!', race: s.math ? '3연속 정답 → 황금별!' : '흔들어!', finish: '경기 종료' }[s.state];
       el.root.dataset.state = s.state;
       if (s.state === 'finish') this.showPodium(); else el.podium.classList.remove('show');
       if (s.state !== 'countdown') { el.count.className = ''; this._count = null; }
@@ -256,12 +264,15 @@ export class HUD {
       }
       if (r._score !== p.localSteps) {
         r._score = p.localSteps;
-        r._m.textContent = correctCount(p.localSteps);
+        r._m.textContent = mathScore(p.steps, p.stars);
         changed = true;
       }
-      if (r._combo !== p.streak) {
+      const active = this.sim.state === 'race' && p.starTime > 0;
+      if (r._combo !== p.streak || r._star !== active) {
+        r._star = active;
+        r.classList.toggle('gold-star', active);
         const n = r._combo = p.streak;
-        r._streak.textContent = n >= 3 ? `${n}연속` : '';
+        r._streak.textContent = active ? '황금별!' : n >= 3 ? `${n}연속` : '';
         r._streak.dataset.tier = n >= 15 ? 15 : n >= 10 ? 10 : n >= 5 ? 5 : n >= 3 ? 3 : 0;
       }
       r.classList.toggle('glow', p.boost > 0.4);
@@ -272,7 +283,7 @@ export class HUD {
   renderMathPodium() {
     const { podium } = this.el;
     const list = this.sim.finalRanking || this.sim.sorted || this.sim.players;
-    podium.innerHTML = '<h2>🏆 개인전 · 정답 수</h2><div class="squad-results" tabindex="0" aria-label="개인전 입상자"></div><p>R 키로 다시 시작</p>';
+    podium.innerHTML = '<h2>🏆 개인전 · 정답 + 황금별</h2><div class="squad-results" tabindex="0" aria-label="개인전 입상자"></div><p>R 키로 다시 시작</p>';
     const results = podium.querySelector('.squad-results');
     list.forEach((p, i) => {
       if (p.rank > 3) return;
@@ -283,7 +294,7 @@ export class HUD {
       row.innerHTML = '<span class="place"></span><strong></strong><b></b>';
       row.children[0].textContent = placeLabel(p.rank, isTied(list, i));
       row.children[1].textContent = p.name;
-      row.children[2].textContent = correctCount(p.localSteps);
+      row.children[2].textContent = `${p.localSteps}개 + ★${p.stars} = ${p.steps}점`;
       results.append(row);
     });
     podium.classList.toggle('show', !!results.children.length);
@@ -292,7 +303,7 @@ export class HUD {
   renderTeamPodium() {
     const { podium, teams } = this.el;
     podium.innerHTML = '<h2>🏆 팀전 최종 순위</h2><div class="squad-results"></div><p>R 키로 다시 시작</p>';
-    if (this.mathGrade) podium.querySelector('h2').textContent = '🏆 팀전 · 정답 합계';
+    if (this.mathGrade) podium.querySelector('h2').textContent = '🏆 팀전 · 정답 + 황금별';
     const results = podium.querySelector('.squad-results');
     for (const row of teams.children) results.append(row.cloneNode(true));
     podium.classList.toggle('show', !!results.children.length);

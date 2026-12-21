@@ -3,7 +3,7 @@ import { question } from '../math.js';
 
 export function startQuiz(id) {
   const seed = ((Math.random() * 4294967296) ^ Math.imul(id, 2654435761)) >>> 0;
-  return { seq:0, seed, streak:0, until:0, recent:[], missed:[], review:false };
+  return { seq:0, seed, streak:0, stars:0, until:0, recent:[], missed:[], review:false };
 }
 
 export function grade(config, q, choice, now) {
@@ -11,6 +11,7 @@ export function grade(config, q, choice, now) {
   const ok = choice === current.correct;
   if (!ok) q.missed.push({ due:q.seq+4, seed:q.seed });
   q.streak = ok ? q.streak+1 : 0;
+  if (ok && q.streak % 3 === 0) q.stars = (q.stars ?? 0) + 1;
   q.until = now + (ok ? 400 : 2000);
   q.recent.push(current.prompt);
   if (q.recent.length > 3) q.recent.shift();

@@ -242,9 +242,7 @@ export class Runners {
       const run = r.pose === 'run' ? Math.min(1, r.speed / 6) : 0;
       const ph = r.phase;
       const stride = Math.sin(ph), lift = Math.cos(ph);
-      // 정답 사이 준비 자세에서는 발을 움직이지 않고 가볍게 숨을 고른다.
-      const breath = r.pose === 'ready' && r.localSteps > 0 && !this.reduced ? 0.016 * Math.sin(time * 3 + i) : 0;
-      const bob = breath + run * (0.082 * stride * stride - 0.016) + (r.pose === 'win' ? 0.12 * Math.abs(Math.sin(time * 5)) : 0);
+      const bob = run * (0.082 * stride * stride - 0.016) + (r.pose === 'win' ? 0.12 * Math.abs(Math.sin(time * 5)) : 0);
       const lean = r.pose === 'ready' ? 0.35 : run * ((r.pulling ? 0.35 : 0.16) + Math.min(0.12, r.speed * 0.006));
 
       // 루트: 위치 → 방향 → 상하 흔들림 → 기울기
@@ -258,7 +256,7 @@ export class Runners {
       }
 
       // boost는 수학 정답에서만 올라간다. 일반 경기에서는 GPU 버퍼도 만들지 않는다.
-      if (r.boost > 0 && !this.reduced && (r.pose === 'run' || r.pose === 'ready')) {
+      if ((r.boost > 0 || r.starTime > 0) && !this.reduced && (r.pose === 'run' || r.pose === 'ready')) {
         if (!this.mathFX) {
           this.mathFX = new MathFX(this.count);
           this.group.add(this.mathFX.mesh);

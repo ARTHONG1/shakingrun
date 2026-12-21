@@ -10,11 +10,11 @@ function text(id, value) {
 
 // 실제 답을 누를 때만 오디오를 연다. 무음 기기에서도 채점·전송은 그대로 진행한다.
 let audio;
-function chime(ok) {
+function chime(ok, star) {
   try {
     audio ??= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.state !== 'running') audio.resume().catch(() => {});
-    (ok ? [659, 988] : [392, 523]).forEach((hz, i) => {
+    (star ? [659, 831, 988, 1319] : ok ? [659, 988] : [392, 523]).forEach((hz, i) => {
       const tone = audio.createOscillator(), gain = audio.createGain();
       const t = audio.currentTime + i * .085;
       tone.frequency.value = hz;
@@ -29,12 +29,13 @@ function chime(ok) {
 
 export function mathPhone(online, publish) {
   const panel = $('mathPhone'), choices = $('mathChoices'), buttons = [...choices.children];
-  let state, card, pending, until = 0, timeout, endAt = 0;
+  let state, card, pending, starUntil = 0, until = 0, timeout, endAt = 0;
 
   function reset() {
     clearTimeout(timeout);
     state = card = pending = null;
-    until = endAt = 0;
+    starUntil = until = endAt = 0;
+    panel.dataset.star = 'off';
     choices.hidden = true;
     panel.dataset.feedback = '';
     text('mathPrompt', ''); text('mathFeedback', '');
@@ -65,8 +66,13 @@ export function mathPhone(online, publish) {
       if (until > now) timeout = setTimeout(tick, Math.ceil(until - now));
     }
     if (m.st === 2 && (state?.st !== 2 || m.tleft !== state.tleft)) endAt = now + m.tleft * 1000;
+    if (state?.mine && mine?.stars > state.mine.stars && m.st === 2) {
+      starUntil = now + 1800;
+      chime(true, true);
+    }
     state = { round: m.round, st: m.st, tleft: m.tleft, config: m.math, mine, me, full, reset: back };
     text('mathScore', `${mine?.raw ?? 0}개`);
+    text('mathStars', `★ ${mine?.stars ?? 0}`);
     text('mathStreak', `${mine?.streak ?? 0}개`);
     tick();
   }
@@ -96,9 +102,9 @@ export function mathPhone(online, publish) {
     buttons[card.correct].className = 'right';
     if (!ok) buttons[i].className = 'wrong';
     panel.dataset.feedback = ok ? 'correct' : 'wrong';
-    text('mathFeedback', ok ? '정답! 잘했어요!' : `정답은 ${card.choices[card.correct]}`);
+    text('mathFeedback', ok ? '정답! 가속 +1점' : `정답은 ${card.choices[card.correct]}`);
     publish(pending.bytes);
-    chime(ok);
+    if (!ok || (mine.streak + 1) % 3) chime(ok);
   }
   buttons.forEach((b, i) => { b.onclick = () => choose(i); });
 
@@ -111,6 +117,9 @@ export function mathPhone(online, publish) {
     text('mathTimer', `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
     $('mathTimer').classList.toggle('last', st === 2 && seconds <= 10);
     $('bar').firstChild.style.transform = `scaleX(${left / config.duration})`;
+    const star = st === 2 && now < starUntil;
+    panel.dataset.star = star ? 'on' : 'off';
+    if (star && !pending && mine.streak % 3 === 0 && panel.dataset.feedback === 'correct') text('mathFeedback', '정답 +1점 · 황금별 +1점!');
     if (pending && connected && st === 2 && now - pending.sent >= 500) {
       pending.sent = now;
       publish(pending.bytes);
@@ -120,7 +129,8 @@ export function mathPhone(online, publish) {
       if (card?.seq !== mine.seq) showQuestion(state);
       const enabled = connected && left > 0;
       for (const b of buttons) b.disabled = !enabled;
-      text('mathFeedback', !connected ? '다시 연결하는 중…' : left ? '정답을 골라요' : '결과를 기다려요');
+      const hint = star ? '황금별 발동! 추가 가속 +1점' : `황금별까지 ${3 - mine.streak % 3}문제 남았어요!`;
+      text('mathFeedback', !connected ? '다시 연결하는 중…' : left ? hint : '결과를 기다려요');
       return;
     }
     choices.hidden = true;
@@ -133,7 +143,7 @@ export function mathPhone(online, publish) {
       : st === 0 ? '출발을 기다려요!' : st === 1 ? `준비! ${Math.max(1, Math.ceil(tleft - 1))}`
       : st === 2 ? '다음 문제 준비 중…' : '경기 끝! 수고했어요';
     text('mathStatus', status);
-    text('mathFeedback', !mine ? '' : st === 3 ? `${mine.seq}문제 중 ${mine.raw}개 정답!` : '보기 4개 중 정답을 눌러요');
+    text('mathFeedback', !mine ? '' : st === 3 ? `${mine.raw}개 정답 + 황금별 ${mine.stars}개 = ${mine.raw + mine.stars}점` : '정답은 가속! 3연속마다 황금별 +1점');
   }
   return { stale, receive, tick, reset };
 }

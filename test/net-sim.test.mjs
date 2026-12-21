@@ -6,7 +6,7 @@ import { reserve } from '../src/net/reserve.js';
 import { Link } from '../src/net/mqtt.js';
 import * as P from '../src/net/proto.js';
 import { Track } from '../src/world/terrain.js';
-import { RaceSim } from '../src/sim.js';
+import { RaceSim, MATH_PACE } from '../src/sim.js';
 import { TOPICS, question } from '../src/math.js';
 
 import { SHAKE_TIMES, feverSeconds, durationLabel, clockText } from '../src/timing.js';
@@ -139,6 +139,27 @@ test('팀 선택, 재입장, 공동 순위, 막판 누적 합계, 교사 복구�
   assert.equal(old.teams,1); assert.ok(old.sim.players.every(p=>p.teamIdx===0)); old.link.stop();
 });
 
+for (const teams of [1,2]) test(`수학 ${teams===1?'개인':'팀'}전: 등속 달리기, 가속, 늦은 입장, 종료`, t => {
+  const {teacher:r,sim:s,advance} = classroom(t);
+  assert.ok(r.setTeams(teams,{grade:2,topics:[12],tables:[6],level:1,duration:60}));
+  r.recv(P.hello(1,0,'첫째',17)); r.recv(P.hello(2,teams-1,'둘째',17));
+  s.startCountdown(); advance(3500);
+  assert.ok(s.players.every(p=>p.dist===0 && p.pose==='ready'));
+  advance(7000);
+  assert.ok(s.players.every(p=>p.dist===s.stateTime*MATH_PACE && p.speed===MATH_PACE && p.localSteps===0 && p.pose==='run'));
+  const q = r.players.get(1).quiz, packet = P.answer(1,r.round,q.seq,question(r.math,q.seed).correct,17);
+  r.recv(packet); advance(200);
+  assert.ok(r.simP(1).speed>MATH_PACE && r.simP(1).dist>r.simP(2).dist);
+  advance(4500); r.recv(P.hello(3,teams-1,'셋째',17));
+  assert.equal(r.simP(3).dist,r.simP(2).dist);
+  assert.ok(Math.abs(r.simP(1).dist-r.simP(2).dist-20)<.01);
+  assert.ok(Math.abs(r.simP(1).speed-MATH_PACE)<.01);
+  advance(51000);
+  assert.equal(s.state,'finish');
+  assert.equal(r.simP(2).dist,60*MATH_PACE); assert.equal(r.simP(2).speed,0);
+  r.link.stop();
+});
+
 for (const teams of [1,4]) test(`수학 ${teams===1?'개인':'팀'}전: 40명 동시 채점, 복습, 복구, 재경기`, t => {
   const {teacher:r, sim:s, advance} = classroom(t);
   const cfg = { grade:2, topics:[TOPICS.find(t=>t.grade===2 && t.tables).id], tables:[6,7,8,9], level:1, duration:180 };
@@ -178,26 +199,32 @@ for (const teams of [1,4]) test(`수학 ${teams===1?'개인':'팀'}전: 40명 �
   advance(1850);
   if (teams===1) {
     assert.equal(s.sorted[1].rank,1); assert.equal(s.sorted[39].rank,40);
-    assert.ok(Math.abs(s.sorted[0].dist-20)<0.1);
+    assert.ok(Math.abs(s.sorted[0].dist-s.stateTime*MATH_PACE-20)<0.1);
   } else {
     assert.deepEqual(s.squads.map(a=>a.localSteps),[10,10,10,9]);
-    assert.ok(Math.abs(s.squads[0].dist-200)<0.1);
+    assert.ok(Math.abs(s.squads[0].dist-s.stateTime*MATH_PACE-200)<0.1);
   }
   for (let i=0;i<3;i++) { r.recv(pick(first)); advance(500); }
   assert.equal(first.quiz.seed,missed); assert.ok(first.quiz.review);
   assert.equal(first.quiz.streak,3); assert.equal(first.raw,3);
+  assert.equal(first.quiz.stars,1); assert.equal(r.simP(1).steps,4);
+  assert.equal(P.decode(data).list.find(p=>p.id===1).stars,1);
+  assert.equal(teams===1 ? s.sorted[0].steps : s.squads[0].localSteps,teams===1 ? 4 : 13);
   r.save(); r.link.stop();
   const fresh = new RaceSim(new Track(),()=>0); fresh.online = true;
   const restored = new Room(fresh,{session:{...savedRoom(),resume:true}});
   assert.deepEqual(restored.math,cfg);
   assert.deepEqual(restored.players.get(1).quiz,first.quiz);
   assert.equal(restored.simP(1).streak,3);
+  assert.equal(restored.simP(1).stars,1);
+  assert.ok(Math.abs(restored.simP(1).dist - fresh.stateTime*MATH_PACE - (teams===1 ? 80 : 260)) < 1e-6);
   fresh.stateTime = 179; fresh.update(0.1); assert.equal(fresh.fever,false);
   const answer = pick(first);
   restored.recv(answer); assert.equal(restored.simP(1).localSteps,4);
   fresh.update(1); restored.update(); assert.equal(fresh.state,'finish');
   fresh.reset(); restored.update(); fresh.startCountdown(); restored.update(); fresh.update(4.1); restored.update();
   restored.recv(answer);
+  assert.equal(restored.simP(1).stars,0); assert.equal(restored.simP(1).dist,0);
   assert.equal(restored.simP(1).localSteps,0); assert.equal(restored.players.get(1).quiz.seq,0);
   restored.link.stop();
 });
@@ -241,7 +268,17 @@ test('수학 휴대폰: 첫 답안 유실 후 자동 재전송, 중복 차단, �
   assert.equal(el('mathFeedback').textContent,'정답은 '+buttons[j].textContent);
   assert.ok(buttons.every(b=>b.disabled));
   advance(600); check(); assert.equal(p.raw,1); assert.equal(p.quiz.streak,0);
+  for (let n=1; n<=6; n++) {
+    buttons[check()].onclick(); advance(750);
+    assert.equal(p.quiz.stars,Math.floor(n/3));
+    assert.equal(el('mathStars').textContent,`★ ${Math.floor(n/3)}`);
+    assert.equal(phone.me.raw,1+n);
+  }
+  buttons[(check()+1)%4].onclick(); advance(2300);
+  assert.equal(p.quiz.streak,0); assert.equal(p.quiz.stars,2);
+  assert.equal(sim.players[0].steps,9); assert.equal(el('mathPhone').dataset.star,'off');
   sim.reset(); advance(1500); assert.equal(phone.me.raw,0);
+  assert.equal(el('mathStars').textContent,'★ 0');
   sim.startCountdown(); advance(5500); check(); assert.equal(p.quiz.seq,0);
   phone.link.stop(); teacher.link.stop();
 });
