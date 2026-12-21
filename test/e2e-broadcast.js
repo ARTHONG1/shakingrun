@@ -59,12 +59,16 @@ async page => {
     await p.locator('#teams .squad-row').last().evaluate(el=>el.click());
     check(await p.evaluate(()=>__game.director.hold?.shot==='watch'), '팀 순위표 비추기');
     await p.waitForFunction(()=>__game.director.featured.length>0);
+    // 경기 시계만 앞당겨도 시범 선수의 흔들기 횟수는 늘지 않는다. 수상 조건부터 확인한다.
+    await p.waitForFunction(() => __game.sim.players.every(r => r.localSteps >= 1), null, {timeout:15000});
     await shot('sled');
     await p.setViewportSize({width:1024,height:768});
     await finish();
     await p.locator('#skipCeremony').click();
     await p.waitForFunction(()=>__game.ceremony.skipped);
-    check(await p.locator('#podium .honor').count()===1, '건너뛰기와 한마음상');
+    const award = await p.locator('#podium .honor').innerText({timeout:3000});
+    const teams = await p.evaluate(() => __game.sim.squads.map(t => t.name));
+    check(award.includes('한마음상') && teams.every(name => award.includes(name)), '건너뛰기와 8팀 전원 한마음상');
     await shot('teams');
     await start('solo',1);
     await p.evaluate(()=>{__game.sim.online=true;__game.sim.players[0].localSteps=0;});
