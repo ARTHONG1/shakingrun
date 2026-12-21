@@ -82,16 +82,6 @@
   #podium.show { opacity: 1; transform: translate(0, 0); }
   #podium h2 { margin: 0 0 14px; font-size: 24px; }
   #podium p { margin: 12px 0 0; font-size: 12px; opacity: .6; }
-  .pods { display: flex; align-items: flex-end; gap: 12px; }
-  .pl { width: 140px; }
-  .pn { font-size: 20px; font-weight: 900; color: var(--c); text-shadow: 0 0 18px var(--c); filter: brightness(1.3); }
-  .pm { font-size: 12px; opacity: .75; margin: 2px 0 6px; }
-  .ped { border-radius: 12px 12px 0 0; font-size: 30px; font-weight: 900; display: grid; place-items: center; color: #2a1020;
-    background: linear-gradient(180deg, #fff, #cfd8f0); }
-  .p1 .ped { height: 110px; background: linear-gradient(180deg, #fff3b0, #f6b73c); }
-  .p2 .ped { height: 80px; background: linear-gradient(180deg, #f2f2f6, #b4b7c6); }
-  .p3 .ped { height: 60px; background: linear-gradient(180deg, #ffd1a8, #c27a45); }
-
   kbd { padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,.14); font-family: inherit; }
 
   #hud[data-state="finish"] #left { opacity: .5; }
@@ -265,6 +255,7 @@
   <div id="fever">🎄 피버 타임 ×2 🎄</div>
   <div id="podium" class="glass"></div>
   <div id="shotLabel" class="glass"></div>
+  <div id="focusNames" hidden></div>
   <div id="bottom" class="glass">
     <button id="btnStart">▶ 출발 <kbd>Space</kbd></button>
     <button id="btnHome" hidden title="방을 종료하고 모두 처음 화면으로 돌아갑니다">처음 화면으로</button>
@@ -281,6 +272,16 @@
       <button data-shot="crane">크레인 <kbd>7</kbd></button>
     </div>
     <span class="sep"></span>
+    <details id="broadcast">
+      <summary>중계 설정</summary>
+      <div class="glass">
+        <label>화질 <select id="graphics"><option value="auto">자동</option><option value="stable">안정 우선</option></select></label>
+        <small id="graphicsInfo"></small>
+        <label>편안한 시점 <input type="checkbox" id="calm"></label>
+        <label>선수 비추기 <select id="watch"><option value="">선수 선택</option></select></label>
+        <small>경기 중 순위표를 눌러도 6초간 비춰요.</small>
+      </div>
+    </details>
     <span id="mixSlot"></span>
     <button id="btnItems" title="산타가 선물을 떨어뜨리는 아이템전 (I)">🎁 아이템전</button>
   </div>

@@ -174,22 +174,25 @@ export class RaceSim {
     this.fever = !this.math && !this.teamMode && this.timeLeft <= feverSeconds(this.duration);
   }
 
-  update(dt) {
-    this.stateTime += dt;
+  // 이동 보간은 짧게 제한하되 수업 시간은 느린 화면이나 탭 전환 때문에 늘어나지 않는다.
+  update(dt, elapsed = dt) {
+    this.stateTime += elapsed;
     if (this.state === 'countdown') {
       const c = 3 - Math.floor(this.stateTime);
       if (c !== this.countdown) this.countdown = c;
       if (this.stateTime >= 4) {
         this.state = 'race';
-        this.stateTime = 0;
+        // 출발 프레임은 출발선에 둔다. 긴 렌더링 중단으로 건너뛴 구간만 따라잡는다.
+        this.stateTime = this.stateTime - 4 > dt ? this.stateTime - 4 : 0;
         for (const p of this.players) p.pose = 'run';
       }
-    } else if (this.state === 'race') {
+    }
+    if (this.state === 'race') {
       this.updateClock();
       if (!this.online && !this.math) this.fakeInput(dt);
       if (this.timeLeft <= 0) {
         this.state = 'finish';
-        this.stateTime = 0;
+        this.stateTime -= this.duration;
         for (const p of this.players) { p.prevSteps = p.steps; p.steps = Math.floor(p.localSteps); }
         this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
       }
@@ -245,9 +248,11 @@ export class RaceSim {
     }
     sorted.forEach((p, i) => {
       if (this.state === 'race' && i < p.rank - 1 && i < 3) p.glow = 1; // 상위권 진입 시 링 반짝
-      p.rank = i + 1;
+      p.rank = this.state === 'finish' && i && Math.floor(sorted[i-1].localSteps) === Math.floor(p.localSteps)
+        ? sorted[i-1].rank : i + 1;
     });
     this.sorted = sorted;
+    if (this.state === 'finish') this.finalRanking = sorted;
 
     if (this.state === 'finish' && this.finalRanking) {
       const winner = this.finalRanking[0];

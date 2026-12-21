@@ -1,0 +1,36 @@
+#broadcast { position:relative; font-size:13px; font-weight:750; }
+#broadcast summary { list-style:none; cursor:pointer; padding:8px 12px; background:#15294ede; border:1px solid #fff3; border-radius:12px; }
+#broadcast summary::-webkit-details-marker { display:none; }
+#broadcast[open] summary { color:var(--gold); }
+#broadcast .glass { position:absolute; bottom:calc(100% + 10px); right:0; min-width:270px; padding:16px; background:#0c2244fa; }
+#broadcast label { display:flex; align-items:center; gap:14px; justify-content:space-between; font-size:15px; }
+#broadcast label+label, #broadcast small+label { margin-top:15px; border-top:1px solid #ffffff22; padding-top:14px; }
+#broadcast small { display:block; margin-top:6px; font-size:12px; font-weight:500; color:#b6dfff; }
+#broadcast select { font:inherit; max-width:165px; background:#253e66; color:white; padding:6px; border:1px solid #ffffff55; border-radius:8px; }
+#calm { width:20px; height:20px; accent-color:#22ab84; }
+#hud[data-state="race"] :is(#board,#teams) [role="button"] { pointer-events:auto; cursor:pointer; }
+#hud :is(#board,#teams) [role="button"]:is(:hover,:focus-visible) { outline:2px solid var(--gold); outline-offset:-2px; }
+#hud[data-state="race"] #shotLabel { bottom:131px; padding:4px 14px; font-size:13px; background:#0b1937c9; }
+#focusNames { position:absolute; bottom:80px; left:50%; transform:translateX(-50%); padding:8px 17px;
+  text-align:center; font-size:clamp(16px,1.45vw,23px); font-weight:900; color:white; max-width:min(57vw,calc(100vw - 410px));
+  border:1px solid #93dfff99; border-radius:14px; box-shadow:0 5px 20px #080f3666;
+  background:linear-gradient(110deg,#102b54fa,#142346ef 85%,#234574ef); }
+#focusNames::before { content:attr(data-team); font-size:.76em; color:#ffda78; padding-right:12px; margin-right:12px; border-right:1px solid #ffffff4a; }
+#hud[data-state="race"] #shotLabel:has(+ #focusNames[hidden]) { bottom:80px; }
+#hud:has(#itemLegend.show) #shotLabel { display:none; }
+#hud #shots { min-width:0; overflow-x:auto; scrollbar-width:thin; }
+#hud #bottom > :not(#shots) { flex-shrink:0; }
+#hud[data-state="intro"] #itemLegend.show { bottom:84px; }
+@media(max-width:1380px) { #broadcast summary { padding:8px; } }
+@media(max-width:1200px) { #hud #itemFeed { width:20vw; } #hud #shots { max-width:calc(98vw - 475px); } }
+@media(max-width:760px) { #hud #bottom { flex-wrap:wrap; justify-content:center; } #hud #shots { order:5; max-width:90vw; } #hud #focusNames { max-width:55vw; bottom:130px; } #hud[data-state="race"] #shotLabel { display:none; } }
+#timer.last-three { font-size:68px; }
+#hud #podium { --line-height:clamp(32px,5.6vh,46px); width:min(365px,94vw); padding:14px; background:linear-gradient(160deg,#163562f5,#081733f5); }
+#hud #podium h2 { font-size:21px; color:#ffdf8b; }
+#hud #podium .squad-results { max-height:36vh; overflow:auto; overscroll-behavior:contain; pointer-events:auto; }
+#hud #podium .squad-row { gap:7px; padding:0 8px; }
+#hud #podium .squad-row strong { text-overflow:ellipsis; overflow:hidden; }
+#hud #podium .squad-row b { font-size:16px; flex:none; }
+#hud #podium .honor { max-height:10vh; overflow:auto; overscroll-behavior:contain; pointer-events:auto; line-height:1.6; margin-top:9px; font-weight:700; font-size:15px; }
+#hud #podium .honor strong { display:block; color:var(--gold); }
+#hud #podium:not(.show) { visibility:hidden; }

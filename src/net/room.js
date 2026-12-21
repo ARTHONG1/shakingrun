@@ -237,7 +237,7 @@ export class Room {
     const sim = this.sim;
     const stamp = Date.now();
     const list = (sim.sorted || sim.players).map((sp, i) => {
-      const entry = { id:sp.id, rank:i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
+      const entry = { id:sp.id, rank:sim.state === 'finish' && !sim.teamMode ? sp.rank : i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
       if (this.math) {
         const q = this.players.get(sp.id).quiz;
         Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, stars:sp.stars, review:q.review, wait:q.until-stamp });

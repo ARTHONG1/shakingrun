@@ -326,7 +326,7 @@ function recv(b) {
       $('rank').textContent = `우리 팀 ${tie ? '공동 ' : ''}${rank}등 / ${totals.size}팀`;
     } else {
       $('teamTotal').textContent = '';
-      const tie = math && m.list.some(p => p !== mine && p.rank === mine.rank);
+      const tie = (math || st === 3) && m.list.some(p => p !== mine && p.rank === mine.rank);
       $('rank').textContent = `${tie ? '공동 ' : ''}${mine.rank}등 / ${m.list.length}명` + (math ? '' : ` · ${(mine.raw * 2.1).toFixed(0)}m`);
     }
   } else {

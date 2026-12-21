@@ -1,0 +1,74 @@
+/* 무대는 DOM 이름표와 별도 최종 결과표 사이의 실제 공간으로 카메라를 맞춘다. */
+#hud.ice-show {
+  --ice-panel: clamp(318px, 27vw, 420px);
+  --ice-floor: 88px;
+  --ice-gutter: clamp(10px, 1.5vw, 28px);
+}
+#hud.ice-show :is(#left, #right, #shotLabel, #focusNames, #itemLegend, #top, #santaBanner, #fever) { display: none; }
+#hud.ice-show #iceStage:not([hidden]) {
+  position: absolute; inset: clamp(86px, 14vh, 144px) calc(var(--ice-panel) + 2 * var(--ice-gutter)) calc(var(--ice-floor) + 90px) var(--ice-gutter);
+  min-height: 1px; color: #fff; text-align: center;
+}
+#hud.ice-show:has(#roomBadge.show) #iceStage { left: 209px; }
+#iceStage header {
+  position: absolute; left: 0; right: 0; bottom: 100%; font-weight: 950;
+  text-shadow: 0 3px 0 #164171, 0 4px 20px #09183e; letter-spacing: -.05em;
+}
+#iceStage small { display: block; color: #ffe38b; font-size: clamp(12px, 1.25vw, 21px); letter-spacing: .19em; }
+#iceStage strong { font-size: clamp(24px, min(3.5vw, 6vh), 68px); }
+#skipCeremony {
+  position: absolute; top: calc(-1 * clamp(86px, 14vh, 144px) + 18px); left: 0;
+  font: inherit; font-weight: 800; font-size: 14px; pointer-events: auto; cursor: pointer;
+  color: #ebfbff; background: #0c2045db; border: 1px solid #b5e4ff99; padding: 10px 15px; border-radius: 20px;
+}
+#skipCeremony:is(:hover,:focus-visible) { color: #092642; background: #fff0af; }
+#iceStage .ice-names {
+  position: absolute; top: calc(100% + 5px); inset-inline: 0; display: flex; justify-content: center; gap: clamp(4px, 1vw, 22px);
+}
+.ice-names > div {
+  min-width: 0; flex: 1; max-width: max(35%, 440px); border-radius: 16px; border-top: 3px solid var(--medal);
+  background: linear-gradient(120deg,#132e5af5,#081936ee); padding: 5px 8px 8px; box-shadow: 0 6px 18px #0713384d;
+}
+.ice-names > div:only-child { max-width: 96%; }
+.ice-names b { font-size: clamp(12px,1.15vw,18px); color: var(--medal); }
+.ice-names > div::after { content: attr(data-page); color: #a8c6ec; font-size: 11px; }
+.ice-names > div[data-page=""]::after { display: none; }
+.ice-names > div > span { display: flex; gap: 8px; justify-content: space-evenly; font-size: clamp(16px,1.64vw,28px); font-weight: 850; line-height: 1.2; }
+.ice-names span span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ice-names span span::before { content: ''; display: inline-block; width: .55em; height: .55em; margin-right: .35em; background: var(--team); border-radius: 50%; }
+#hud.ice-show #podium.show {
+  --line-height: clamp(32px, 5.2vh, 52px);
+  right: var(--ice-gutter); top: var(--ice-gutter); bottom: auto; width: var(--ice-panel);
+  max-height: calc(100dvh - var(--ice-floor) - var(--ice-gutter)); overflow-y: auto; overscroll-behavior: contain;
+  pointer-events: auto; padding: clamp(10px,1.2vw,18px); background: linear-gradient(135deg,#142d55f5,#071837f2);
+  border-color: #c5eaff77; transform: none; transition: opacity .25s;
+}
+#hud.ice-show #podium.show h2 { font-size: clamp(18px,1.65vw,26px); color: #ffe098; margin-bottom: 12px; }
+#hud.ice-show #podium.show .squad-results { grid-template-columns: minmax(0,1fr); max-height: min(46vh, 530px); overflow: auto; }
+#hud.ice-show #podium .squad-row { padding: 0 6px; gap: 6px; }
+#hud.ice-show #podium .place { min-width: 51px; font-size: 13px; }
+#hud.ice-show #podium .squad-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(14px,1.2vw,20px); }
+#hud.ice-show #podium .squad-row b { flex: none; font-size: clamp(14px,1.16vw,19px); }
+#hud.ice-show #podium .honor { border-top: 1px solid #bed8ff47; padding-top: 6px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  #hud.ice-show { --ice-panel: min(43vw,290px); --ice-floor: 136px; }
+  #hud.ice-show #podium .squad-row { gap: 3px; padding-inline: 2px; }
+  #hud.ice-show #podium .squad-row :is(b,strong,.place) { font-size: 12px; }
+  #hud.ice-show #podium .squad-row small { display: none; }
+  #skipCeremony { font-size: 12px; padding: 6px 8px; top: 0; }
+  .ice-names > div { padding: 4px 2px; }
+  .ice-names span span { font-size: 13px; }
+}
+@media (max-width: 600px) and (orientation:portrait) {
+  #hud.ice-show { --ice-panel: calc(100vw - 20px); --ice-results: min(24dvh, 210px); }
+  #hud.ice-show #podium.show { top: auto; bottom: var(--ice-floor); max-height: var(--ice-results); }
+  #hud.ice-show #iceStage:not([hidden]) { top: 72px; right: 10px; bottom: calc(var(--ice-results) + var(--ice-floor) + 76px); }
+}
+@media (max-height: 570px) {
+  #hud.ice-show #iceStage:not([hidden]) { top: 46px; bottom: calc(var(--ice-floor) + 56px); }
+  #iceStage header small, .ice-names > div::after { display: none; }
+  #iceStage strong { font-size: 20px; }
+  #skipCeremony { top: -39px; padding: 5px 7px; font-size: 11px; }
+  .ice-names > div { padding: 1px 3px 4px; }
+  .ice-names span span { font-size: 13px; }
+}

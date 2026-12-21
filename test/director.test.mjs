@@ -16,6 +16,16 @@ function inFrame(cam,p) {
   point.set(p.x,p.y+1.3,p.z).project(cam);
   return Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z)) <= 1;
 }
+function checkFeatured(d) {
+  assert.ok(d.featured.length <= 4);
+  for (const p of d.featured) {
+    assert.ok(d.sim.players.includes(p));
+    assert.ok(inFrame(d.cam, p));
+    const head = point.set(p.x,p.y+1.85,p.z).project(d.cam).y;
+    assert.ok(Math.abs(point.x) <= 0.54 && head <= 0.53);
+    assert.ok(head - point.set(p.x,p.y+0.1,p.z).project(d.cam).y >= 0.2);
+  }
+}
 for (const n of [0,1,40]) {
   const {sim,camera,director:d} = setup(n);
   sim.startCountdown();
@@ -28,8 +38,10 @@ for (const n of [0,1,40]) {
     if (sim.state === 'race') {
       if (sim.stateTime<4.5) assert.equal(d.shot,'chase');
       if (sim.timeLeft <= 3.6) assert.equal(d.shot,'front');
-      else if (sim.fever) assert.equal(d.shot,'fpv');
-      assert.ok(inFrame(camera,sim.sorted[0]),`${n} runners, ${d.shot} at ${sim.stateTime}: ${point.toArray()}`);
+      else if (sim.fever && n === 1) assert.equal(d.shot,'fpv');
+      checkFeatured(d);
+      if (n===1 || d.shot === 'chase' || d.shot === 'front')
+        assert.ok(inFrame(camera,sim.sorted[0]),`${n} runners, ${d.shot} at ${sim.stateTime}: ${point.toArray()}`);
     }
   }
   if(n) for(const key of ['crane','chase','side','front','fpv','winner']) assert.ok(seen.has(key),key);
@@ -47,7 +59,8 @@ for (let n = 2; n <= 8; n++) {
   sim.startCountdown();
   for (let i=1; i<=64*30; i++) {
     sim.update(1/30); director.update(1/30,i/30);
-    if (sim.state === 'race') assert.ok(inFrame(camera,sim.squads[0]),
+    checkFeatured(director);
+    if (sim.state === 'race' && ['chase','front'].includes(director.shot)) assert.ok(inFrame(camera,sim.squads[0]),
       `${n} teams, ${director.shot} at ${sim.stateTime}: ${point.toArray()}`);
   }
 }
@@ -65,7 +78,8 @@ for (const count of [1,2,4,8]) {
     sim.update(1/30); director.update(1/30,i/30);
     if (sim.state !== 'race') continue;
     const lead = count===1 ? sim.sorted[0] : sim.squads[0];
-    assert.ok(inFrame(camera,lead), `math ${count}, ${director.shot} at ${i}: ${point.toArray()}`);
+    checkFeatured(director);
+    if (['chase','front'].includes(director.shot)) assert.ok(inFrame(camera,lead), `math ${count}, ${director.shot} at ${i}: ${point.toArray()}`);
   }
 }
 console.log('Camera: 40 math racers, simultaneous answers and overtakes OK');
@@ -80,3 +94,99 @@ d.manual('top'); d.special('santa',1); d.update(0.01,6.3); assert.equal(d.shot,'
 d.auto=true; d.focusOn(sim.sorted[0],0.5); d.update(0.01,6.4); assert.equal(d.shot,'focus');
 d.update(0.5,6.9); assert.notEqual(d.shot,'focus');
 console.log('Camera: 0/1/40, manual shots, leader framing, pass, Santa, focus and finish OK');
+
+// 독립적으로 30 Hz 화면에서 한 컷 안의 연속 1초를 센다. 멀리 보인 인원, 썰매는 제외.
+function broadcast({ teams = 1, math = false, uneven = false, calm = false, tied = false, runaway = false, items = false, seed = 20261221 }) {
+  const sim = new RaceSim(track,height,[],teams,seed);
+  const camera = new PerspectiveCamera(50,teams > 1 ? 4/3 : 16/9,0.3,6000);
+  const d = new CameraDirector(camera,sim,height);
+  const roster = demoRoster(40,teams);
+  if (uneven) roster.forEach((p,i) => { p.team = Math.max(0,i-32); });
+  sim.duration = 180; sim.teamMode = teams > 1; sim.online = math || tied || runaway;
+  if (math) sim.math = {};
+  sim.setRoster(roster,teams); sim.reset(); sim.startCountdown(); d.reduced = calm;
+  const first = new Map(), streak = new Map(), shots = new Set();
+  d.onCut = key => { streak.clear(); shots.add(key); };
+  let groupFrames = 0, emptyFrames = 0;
+  for (let i=1; i<=174*30; i++) {
+    if (sim.state === 'race') {
+      if (runaway) sim.players.forEach((p,j) => { p.localSteps += (j === 0 ? 8 : j%6 * 0.65)/30; });
+      if (tied) sim.players.forEach(p => { p.localSteps += 0.1; });
+      if (math && i%60 === 0) sim.players.forEach((p,j) => {
+        if ((i/60+j*3)%7 < 4) { p.localSteps++; p.boost = 1; }
+        if (j%4 === 0 && i%180 === 0) { p.stars++; p.starTime = 1.8; }
+      });
+      if (items && i%450 === 0) d.special('santa',7.2);
+      if (items && i%30 === 0) d.focusOn(sim.players[0],2.2);
+    }
+    sim.update(1/30); d.update(1/30,i/30);
+    if (sim.state !== 'race' || sim.stateTime < 4.5) continue;
+    checkFeatured(d);
+    if (calm) { assert.equal(d.roll,0); assert.equal(d.rush,0); }
+    if (d.featured.length >= 2) groupFrames++;
+    if (!d.featured.length) emptyFrames++;
+    for (const p of sim.players) {
+      if (!d.featured.includes(p)) { streak.delete(p); continue; }
+      streak.set(p,(streak.get(p)||0)+1);
+      if (streak.get(p) >= 30 && !first.has(p.id)) first.set(p.id,sim.stateTime);
+    }
+  }
+  const mode = `${teams} ${math?'math':'shake'}${uneven?' uneven':''}${calm?' calm':''}${tied?' tied':''}${items?' items':''}${runaway?' runaway':''}`;
+  console.log(`${mode}: ${first.size}/40 by ${Math.max(...first.values()).toFixed(1)}s, grouped ${(groupFrames/30).toFixed(1)}s, empty ${(emptyFrames/30).toFixed(1)}s, ${[...shots].join(' ')}`);
+  assert.equal(first.size,40,mode);
+  assert.equal(d.coverage.missing(sim.players),0);
+  assert.ok(groupFrames > 30*15 && emptyFrames < 30*30, mode);
+  if (calm) assert.ok(!shots.has('fpv') && !shots.has('snow'));
+  if (math) assert.ok(shots.has('relay'));
+  if (teams > 1) assert.ok(shots.has('sled'));
+  if (items) assert.ok(shots.has('focus') || shots.has('santa'));
+  return first;
+}
+for (const opts of [{},{teams:2},{teams:8},{teams:8,uneven:true},{math:true},{teams:8,math:true},{tied:true,calm:true},{items:true},{runaway:true}]) broadcast(opts);
+
+// 같은 ID를 가진 새 객체로 재경기. 15초 판에서 못 나온 친구가 다음 판 첫 주인공이다.
+{
+  const {sim,director:d} = setup(40);
+  sim.duration = 15; sim.online = true;
+  const union = new Set();
+  let first;
+  for (let round=0; round<6; round++) {
+    sim.reset(); sim.setRoster([]); sim.setRoster(demoRoster(40,4)); sim.startCountdown();
+    let anchor;
+    for (let i=0; i<20*30; i++) {
+      sim.update(1/30); d.update(1/30,i/30);
+      if (sim.state === 'race' && sim.timeLeft > 3.6 && d.group.length) anchor ??= d.group[0].id;
+    }
+    if (!round) first = anchor;
+    else assert.ok(!union.has(anchor));
+    for (const [id,e] of d.coverage.people) if (e.seconds) union.add(id);
+    if (!round) assert.ok(union.size >= 3 && union.size <= 11);
+  }
+  assert.ok(union.size >= 24);
+  console.log(`Six 15s retries: ${union.size}/40 unique`);
+  d.resetCoverage(); assert.equal(d.coverage.people.size,0);
+  sim.reset(); sim.startCountdown();
+  for (let i=0;i<10*30;i++) { sim.update(1/30); d.update(1/30,i/30); }
+  assert.equal(d.group[0].id,first);
+}
+
+// 6초 지목은 수동 고정에서도 시작 가능하고 이벤트보다 우선한다. 재입장·재배정 시 ID 기록 유지.
+{
+  const {sim,director:d,camera} = setup(40);
+  sim.startCountdown();
+  const tick = n => { for (let i=0;i<n;i++) { sim.update(1/30); d.update(1/30,i/30); } };
+  tick(14*30); d.manual('side'); tick(90); assert.equal(d.shot,'side'); assert.deepEqual(d.featured,[]);
+  const p = sim.sorted.at(-1);
+  d.watch(p); tick(100); d.special('santa',4); tick(75);
+  assert.equal(d.shot,'watch'); assert.ok(inFrame(camera,p)); assert.ok(d.coverage.entry(p).seconds > 1);
+  tick(10); assert.ok(d.auto); assert.notEqual(d.shot,'watch');
+  const prior = d.coverage.entry(p).seconds;
+  d.watch(p); sim.setRoster(demoRoster(40,4).filter(q => q.id !== p.id)); tick(1);
+  assert.ok(!d.featured.includes(p));
+  sim.teamMode = true; sim.setRoster(demoRoster(40,8),8); tick(1);
+  const again = sim.players.find(q => q.id === p.id);
+  assert.notEqual(again,p); assert.equal(d.coverage.entry(again).seconds,prior);
+  d.watch(sim.squads[3]); tick(60);
+  assert.ok(d.featured.length && d.featured.every(q => d.group[0].teamIdx === q.teamIdx));
+  d.manual('top'); tick(210); assert.equal(d.shot,'top'); assert.equal(d.auto,false);
+}

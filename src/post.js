@@ -104,10 +104,14 @@ export class Post {
     this._v = new THREE.Vector3();
   }
 
-  setSize(w, h, pr) {
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    this.bloom.setSize(Math.round(w*pr*0.65), Math.round(h*pr*0.65));
+  setSize(w, h, pr, level = 0) {
+    // composer는 생성 시 배율 1. 중간 버퍼를 두 번 할당하지 않고 실제 픽셀 크기를 한 번에 적용한다.
+    this.level = level;
+    this.composer.setSize(Math.max(1, Math.floor(w*pr)), Math.max(1, Math.floor(h*pr)));
+    this.bloom.enabled = level < 4;
+    this.fxaa.enabled = level < 5;
+    const k = [.65,.54,.4,.3,.1,.1][level];
+    this.bloom.setSize(Math.max(32, Math.round(w*pr*k)), Math.max(32, Math.round(h*pr*k)));
     this.god.uniforms.uAspect.value = w / h;
     this.grade.uniforms.uAspect.value = w / h;
   }
@@ -119,7 +123,7 @@ export class Post {
     this.god.uniforms.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
     const edge = Math.max(Math.abs(v.x), Math.abs(v.y));
     const facing = cam.getWorldDirection(this._v).dot(SUN_DIR);
-    this.god.enabled = facing > 0 && edge < 1.2;
+    this.god.enabled = this.level < 2 && facing > 0 && edge < 1.2;
     // 해를 거의 정면으로 보면 빛살이 화면 중앙을 하얗게 덮으므로 다시 약하게
     const glare = THREE.MathUtils.smoothstep(facing, 0.85, 0.97);
     this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6) * (1 - THREE.MathUtils.smoothstep(edge, 0.95, 1.2));

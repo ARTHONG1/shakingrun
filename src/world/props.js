@@ -54,21 +54,23 @@ function snowyMat(opts, lo = 0.45, hi = 0.7) {
 }
 
 /** 인스턴스마다 다른 박자로 반짝이는 전구 재질(HDR 색 → 블룸) */
-function twinkleMat(time) {
+function twinkleMat(time, festival) {
   // 구체 대신 카메라를 보는 두 삼각형에 발광부·별살·빛무리를 한 번에 그린다.
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: time, uFestival: festival }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform vec3 uFestival; // 금빛 전환, 동작 줄이기, 가시 거리
       varying vec2 vPin;
       varying vec3 vLight;
       void main(){
         vec4 center = modelViewMatrix * instanceMatrix[3];
         float d = -center.z;
         float phase = dot(instanceMatrix[3].xyz, vec3(2.1,5.7,3.3));
-        float pulse = 0.64 + 0.36 * sin(phase + 2.2*uTime);
-        float fade = smoothstep(0.6,2.4,d) * (1.0-smoothstep(65.0,215.0,d));
-        vLight = instanceColor * pulse * fade;
+        float pulse = 0.68 + 0.32 * sin(phase + 2.2*uTime) * (1.0-uFestival.y);
+        float fade = smoothstep(0.6,2.4,d) * (1.0-smoothstep(0.3*uFestival.z,uFestival.z,d));
+        if (fade <= 0.0) { gl_Position = vec4(2.,2.,2.,1.); return; }
+        vLight = mix(instanceColor, vec3(5.4,2.45,0.33), uFestival.x) * pulse * fade;
         vPin = position.xy * 2.0;
         center.xy += vPin * max(4.5*instanceMatrix[0].x, d*0.004);
         gl_Position = projectionMatrix * center;
@@ -261,7 +263,8 @@ export function buildProps(track, heightFn, seed = 11) {
 
   // 전구(반짝임)와 장식볼(광택). 모든 나무·줄 조명이 한 메시를 공유한다
   const MAX_BULBS = 8192, MAX_BALLS = 2400;
-  const bulbs = new THREE.InstancedMesh(new THREE.PlaneGeometry(), twinkleMat(time), MAX_BULBS);
+  const festival = { value: new THREE.Vector3(0, 0, 215) };
+  const bulbs = new THREE.InstancedMesh(new THREE.PlaneGeometry(), twinkleMat(time, festival), MAX_BULBS);
   const balls = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({ roughness: 0.21, metalness: 0.25, emissive: '#000000' }), MAX_BALLS);
   bulbs.count = 0; balls.count = 0;
@@ -561,7 +564,7 @@ export function buildProps(track, heightFn, seed = 11) {
   }
   giftMeshes.forEach((m) => { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); });
 
-  return { group, time };
+  return { group, time, festival };
 }
 
 function buildArch(track, heightFn, time, addBulb) {

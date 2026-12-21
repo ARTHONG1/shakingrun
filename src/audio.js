@@ -201,6 +201,12 @@ export function whoosh() {
   s2.connect(bp); bp.connect(g); g.connect(effects); s2.start(t);
 }
 
+export function medalBell() {
+  if (!ac) return;
+  bell(ac.currentTime, 784, .8, 1.15);
+  bell(ac.currentTime + .14, 1046.5, .7, 1.35);
+}
+
 export function fanfare() {
   if (!ac) return;
   const t = ac.currentTime;
