@@ -46,11 +46,12 @@ const GradeShader = {
     uTime: { value: 0 },
     uFever: { value: 0 },
     uRush: { value: 0 },
+    uFlow: { value: new THREE.Vector2() },
     uAspect: { value: 1 },
   },
   vertexShader: GodRayShader.vertexShader,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uFever, uAspect, uRush;
+    uniform sampler2D tDiffuse; uniform float uTime, uFever, uAspect, uRush; uniform vec2 uFlow;
     varying vec2 vUv;
     void main(){
       vec2 c = vUv - 0.5;
@@ -61,6 +62,14 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, vUv + c * ca).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv - c * ca).b;
+      // 기존 색보정 패스 안에서 바깥쪽만 방향성 잔상 처리. 이전 컷을 참조하지 않는다.
+      if (rim > 0.0 && dot(uFlow,uFlow) > 0.0001) {
+        vec2 delta = (c*uFlow.x + vec2(uFlow.y,0.0))*rim*0.009;
+        vec3 trail = texture2D(tDiffuse, clamp(vUv + delta,0.001,0.999)).rgb
+                   + texture2D(tDiffuse, clamp(vUv + 2.0*delta,0.001,0.999)).rgb
+                   + texture2D(tDiffuse, clamp(vUv + 3.0*delta,0.001,0.999)).rgb;
+        col = mix(col,trail/3.0,0.69*rim);
+      }
       // 리프트·감마·게인: 그림자는 겨울 남색, 하이라이트는 촛불빛
       float l = dot(col, vec3(0.299,0.587,0.114));
       col += vec3(0.0, 0.01, 0.04) * (1.0 - l) * (1.0 - l);
@@ -116,7 +125,7 @@ export class Post {
     this.grade.uniforms.uAspect.value = w / h;
   }
 
-  render(time, fever, rush, dt) {
+  render(time, fever, rush, dt, flow) {
     const cam = this.camera;
     // 태양을 화면에 투영해 빛살 중심으로 사용
     const v = this._v.copy(SUN_DIR).multiplyScalar(3000).add(cam.position).project(cam);
@@ -134,6 +143,9 @@ export class Post {
     this.grade.uniforms.uTime.value = time;
     this.grade.uniforms.uFever.value = fever;
     this.grade.uniforms.uRush.value = rush;
+    const direction = this.grade.uniforms.uFlow.value;
+    if (flow && this.level < 4) direction.copy(flow);
+    else direction.set(0,0);
     this.composer.render();
   }
 }

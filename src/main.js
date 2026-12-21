@@ -10,6 +10,7 @@ import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
 import { Dust, buildSnowfall } from './particles.js';
 import { Highlights } from './highlights.js';
 import { createCeremony } from './ceremony.js';
+import { createRush } from './world/rush.js';
 import { createFestival } from './world/festival.js';
 import { honors } from './honors.js';
 import { Quality } from './quality.js';
@@ -173,6 +174,7 @@ const quality = new Quality();
 const refreshBroadcast = broadcast(sim, director, hud, quality, resize);
 const ceremony = createCeremony({sim,renderer,runners,scene,camera,highlights,renderRace});
 hud.resultsReady = () => ceremony.done;
+const rush = createRush(scene,track,camera);
 const festival = createFestival({scene,track,sim,props,sky,camera});
 hud.honors = () => honors(sim, room);
 let displayRatio;
@@ -354,7 +356,9 @@ function renderRace(dt, playback) {
   sky.mesh.position.copy(camera.position);
 
   festival.update(dt, time, quality.level, director.reduced, playback);
-  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt);
+  const flow = playback ? null : director.flow;
+  rush.update(players,quality.level,flow && flow.lengthSq() > 0);
+  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt, flow);
 }
 frame();
 

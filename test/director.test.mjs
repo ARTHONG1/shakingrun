@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { Items, FLY, dropTimes } from '../src/items.js';
 import { mulberry32 } from '../src/noise.js';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { createRush } from '../src/world/rush.js';
+import { Scene, PerspectiveCamera, Vector3 } from 'three';
 import { Track, makeHeightFn } from '../src/world/terrain.js';
 import { RaceSim, demoRoster } from '../src/sim.js';
 import { CameraDirector, SHOT_KEYS } from '../src/director.js';
@@ -141,7 +142,8 @@ function broadcast({ teams = 1, math = false, uneven = false, calm = false, tied
     sim.update(1/30); if (drops) drops.update(); d.update(1/30,i/30);
     if (sim.state !== 'race' || sim.stateTime < 4.5) continue;
     checkFeatured(d);
-    if (calm) { assert.equal(d.roll,0); assert.equal(d.rush,0); }
+    if (calm) { assert.equal(d.roll,0); assert.equal(d.rush,0); assert.equal(d.flow.lengthSq(),0); }
+    if (['santa','gift','watch','top'].includes(d.shot)) assert.equal(d.flow.lengthSq(),0);
     if (d.featured.length >= 2) groupFrames++;
     // 산타 단독 비행은 빈 선수 컷이 아니다. 횟수와 실제 수령자 연결은 별도 검증한다.
     if (!d.featured.length && d.shot !== 'santa') emptyFrames++;
@@ -210,8 +212,26 @@ for (const opts of [{},{teams:2},{teams:8},{teams:8,uneven:true},{math:true},{te
   const again = sim.players.find(q => q.id === p.id);
   assert.notEqual(again,p); assert.equal(d.coverage.entry(again).seconds,prior);
   d.watch(sim.squads[3]); tick(60);
+  assert.equal(d.shot,'sled');
   assert.ok(d.featured.length && d.featured.every(q => d.group[0].teamIdx === q.teamIdx));
   d.manual('top'); tick(210); assert.equal(d.shot,'top'); assert.equal(d.auto,false);
+  assert.equal(d.flow.lengthSq(),0);
+}
+
+// 같은 썰매 구도라도 순위표에서 교사가 지목한 6초 동안은 잔상 없이 보여 준다.
+{
+  const {sim,director:d} = setup(40);
+  sim.teamMode = true; sim.setRoster(demoRoster(40,8),8); sim.reset(); sim.startCountdown();
+  for (let i=0; i<15*30; i++) {
+    sim.update(1/30);
+    if (i === 7*30) d.watch(sim.squads[3]);
+    d.update(1/30,i/30);
+    if (d.hold) {
+      assert.equal(d.shot,'sled'); assert.equal(d.flow.lengthSq(),0);
+    }
+    if (i === 8*30) assert.ok(d.hold && d.group[0].speed > 1);
+    if (i === 14*30) assert.ok(!d.hold && d.shot === 'sled' && d.flow.lengthSq() > 0);
+  }
 }
 
 // 짧은 경기에서도 출발·피니시 사이에 원경과 근경이 실제로 교차해야 한다.
@@ -222,12 +242,20 @@ for (const n of [6,40]) for (const team of [false,true]) {
   sim.setRoster(demoRoster(n,3),3); sim.reset(); sim.startCountdown();
   const shots = new Set(), anchors = new Set();
   let grouped = 0, high = 0, low = Infinity;
+  const rush = new Set(), lens = new Map();
   const speed = [7.2,5.4,4.8,6.6,4.3,5.2];
   for (let i=0; i<34*30; i++) {
     if (sim.state === 'race') sim.players.forEach((p,j) => p.localSteps += speed[j%6]/30);
     sim.update(1/30); d.update(1/30,i/30);
     if (sim.state !== 'race') continue;
     shots.add(d.shot); checkFeatured(d);
+    if (d.flow.lengthSq() > 0.01) {
+      rush.add(d.shot);
+      const [min,max] = lens.get(d.shot) || [Infinity,0];
+      lens.set(d.shot,[Math.min(min,camera.fov),Math.max(max,camera.fov)]);
+      if (d.shot === 'rail') assert.equal(d.flow.x,0);
+      if (d.shot === 'front') assert.ok(d.flow.x < 0);
+    }
     if (!d.group.length) continue;
     const p = d.group[0], elevation = camera.position.y - p.y;
     if (d.shot === 'top') {
@@ -240,6 +268,12 @@ for (const n of [6,40]) for (const team of [false,true]) {
     }
   }
   for (const key of ['chase','top','rail','crane','fpv','cable','front']) assert.ok(shots.has(key),key);
+  for (const key of ['chase','rail','crane','fpv','front']) {
+    assert.ok(rush.has(key),key);
+    const [min,max] = lens.get(key);
+    assert.ok(max-min > 3, `${key} lens ${min}-${max}`);
+  }
+  assert.ok(!rush.has('top'));
   assert.ok(high > 20 && low < 4 && grouped >= 30 && anchors.size >= 4);
   console.log(`30s ${n} ${team?'team':'solo'}: ${[...shots].join(' ')}, ${anchors.size} anchors`);
 }
@@ -261,4 +295,22 @@ for (const n of [6,40]) for (const team of [false,true]) {
   assert.equal(d.group[0],q); assert.ok(inFrame(camera,q));
   sim.stateTime = 9.7; d.update(1/30,9.7);
   assert.notEqual(d.shot,'gift'); assert.equal(d.hold,null);
+}
+
+// 40명이 한 화면에 들어와도 버퍼 이내. 재생·동작 줄이기와 최저 화질에서는 잔상이 남지 않는다.
+{
+  const scene = new Scene(), camera = new PerspectiveCamera();
+  const effect = createRush(scene,track,camera), snow = scene.getObjectByName('strideSnow');
+  const players = Array.from({length:40},(_,i)=>Object.freeze({
+    x:i%6,y:0,z:i%5,yaw:0,phase:i,pose:'run',speed:7,
+  }));
+  for (const mesh of scene.children) assert.ok(mesh.count <= mesh.instanceMatrix.count);
+  assert.ok(scene.getObjectByName('iceStandards').count > 300);
+  assert.ok(scene.getObjectByName('guideLights').count > 1500);
+  effect.update(players,0,true);
+  assert.equal(snow.count,40*64);
+  assert.ok(snow.instanceMatrix.array.every(Number.isFinite));
+  effect.update(players,3,true); assert.equal(snow.count,40*24);
+  effect.update(players,5,true); assert.equal(snow.count,0);
+  effect.update(players,0,false); assert.equal(snow.count,0);
 }

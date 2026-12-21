@@ -56,6 +56,7 @@ export class CameraDirector {
     this.roll = 0;
     this.fov = 50;
     this.rush = 0;
+    this.flow = new THREE.Vector2(); // 방사 방향, 수평 방향
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Vector3();
     this._tp = new THREE.Vector3(); this._tl = new THREE.Vector3(); this._c = new THREE.Vector3();
     this._f = new THREE.Vector3();
@@ -241,15 +242,13 @@ export class CameraDirector {
   }
 
   // 한 컷 안에서만 이동한다. 견인 줄, 수학 가속 모두 주인공 기준의 상대 좌표로 추적.
-  compose() {
+  compose(fov, racing) {
     const { sim, group, _tp: eye, _tl: look, _r: right, _t: forward, _c: center } = this;
     const p = group[0], T = this.shotTime;
     const k = this.reduced ? 0.5 : smoothstep(0, this.duration, T);
     forward.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
     right.set(-forward.z, 0, forward.x);
     if (this.snap) {
-      // 바깥쪽 선수는 주로 안쪽에서 찍어 나무와 난간을 피한다.
-      this.side = Math.abs(p.lat) > 2 ? -Math.sign(p.lat) : sunSide(right);
       this.reframe = false;
       this.blocked = 0;
     }
@@ -278,8 +277,9 @@ export class CameraDirector {
         return;
       }
       case 'crane':
-        along = 1; across = 0.9 - 1.25*k; rise = 1.75 - 1.55*k;
-        zoom = 9*(1-k); break;
+        // 대열 뒤 16m 상공에서 출발해 선수 눈높이까지 급강하.
+        along = -9 + 3.1*k; across = 4.5 - 4*k; rise = 14.8 - 14.5*k;
+        zoom = 11*(1-k); break;
       case 'orbit': {
         const a = lerp(-1.05, 1.05, k);
         along = Math.sin(a); across = Math.cos(a); rise = 0.65 - 0.35*k;
@@ -296,8 +296,8 @@ export class CameraDirector {
       }
       case 'rail':
         // 낮은 눈높이에서 뒤 → 정측면 → 앞. 가까워질 때는 레일과 간격을 남긴다.
-        along = lerp(-1.25, 1.45, k); across = 0.86; rise = 0.12 + 0.17*k;
-        zoom = 1.7*Math.abs(2*k-1); break;
+        along = lerp(-6, 6, k); across = 7.2; rise = 0.15 + 0.38*Math.cos(2*Math.PI*k);
+        zoom = 2.5*Math.abs(2*k-1); break;
       case 'cable':
         along = -0.92; across = lerp(1.15, -1.15, k); rise = 0.92;
         zoom = 3.6 - 2.2*Math.sin(Math.PI*k); break;
@@ -313,7 +313,7 @@ export class CameraDirector {
         look.y -= 0.38*(1-climb); break;
       }
       case 'fpv':
-        along = -1; across = 0.34*Math.sin(1.65*Math.PI*k); rise = 0.88 - 0.69*k;
+        along = -1; across = 0.24*Math.sin(1.65*Math.PI*k); rise = 0.58 - 0.64*k;
         look.addScaledVector(forward, 0.85); zoom = 4 - 4.6*k; break;
       case 'shoulder': case 'relay':
         along = -1; across = 0.55 - k*0.28; rise = 0.28 + 0.27*k;
@@ -323,7 +323,13 @@ export class CameraDirector {
       case 'arch': along = clamp((sim.track.length - sim.sCenter(p)%sim.track.length)/7,0,1);
         if (this.reduced || sim.sCenter(p) >= this.archAt) along = 0;
         across = 1; break;
-      case 'duel': case 'front': along = 1; across = (0.42 - k*0.64); rise = 0.42 - k*0.14; zoom = 1-k; break;
+      case 'front':
+        if (racing) {
+          along = 9.6-4*k; across = -1.9+2.8*k; rise = 0.8-1.04*k;
+          zoom = 3.1-3.6*k; break;
+        }
+        // 동작 줄이기는 기존 정면 구도 유지
+      case 'duel': along = 1; across = (0.42 - k*0.64); rise = 0.42 - k*0.14; zoom = 1-k; break;
       case 'sled': {
         const sled = sim.squads.find(s => s.teamIdx === p.teamIdx);
         const intro = this.reduced ? 0 : 1 - smoothstep(0, 1, T);
@@ -338,7 +344,10 @@ export class CameraDirector {
       }
     }
     if (this.reframe) { rise = 0.88; along = 0.76; across = 0.63; zoom = 0; }
-    const radius = (6.5 + Math.max(0,span-1)*1.65 + zoom) / Math.hypot(along, across, rise);
+    // 광각으로 벌어진 만큼 대열에 접근하되 앞 선수를 관통하지 않는다.
+    const scale = Math.tan(24*Math.PI/180) / Math.tan(fov*Math.PI/360);
+    const distanceToGroup = 6.5 + Math.max(0,span-1)*1.65 + zoom;
+    const radius = Math.max(5.4, distanceToGroup * lerp(1,scale,0.76)) / Math.hypot(along, across, rise);
     eye.copy(look).addScaledVector(forward, along*radius).addScaledVector(right, this.side*across*radius);
     eye.y += rise*radius;
     // 캔디 지팡이와 아치 기둥은 중심에서 ±10m. 근접 컷은 항상 안쪽에 둔다.
@@ -400,14 +409,34 @@ export class CameraDirector {
     track.sample(s0, _p, _t, _r);
     track.sample(s0+14, null, this._f);
     const bend = clamp(this._f.dot(_r)*0.44,-0.14,0.14);
-    if (this.snap) this.side = sunSide(_r); // 한 컷 안에서는 촬영 방향 고정
+    if (this.snap) {
+      // 바깥쪽 선수는 안쪽에서 찍고 한 컷 동안 구도와 잔상 방향을 함께 고정한다.
+      if (this.group.length) _r.set(-Math.cos(leader.yaw), 0, Math.sin(leader.yaw));
+      this.side = this.group.length && Math.abs(leader.lat) > 2 ? -Math.sign(leader.lat) : sunSide(_r);
+    }
     const side = this.side;
     const sprint = sim.state === 'race' && sim.fever;
-    this.rush = motion * speed * (this.shot === 'fpv' ? 1 : this.shot === 'chase' ? 0.6 : 0);
+    const racing = this.auto && !this.hold && !this.reduced && sim.state === 'race';
+    const k = smoothstep(0, this.shot === 'chase' ? 4.4 : this.shot === 'front' ? 3.6 : this.duration || 4, T);
+    const arc = Math.sin(Math.PI*k);
+    // 수학 정답의 순간 속도와 차선 변경이 렌즈를 흔들지 않게 한 컷 안에서만 감쇠한다.
+    const pace = smoothstep(0, 7, leader.speed || 0);
+    this.pace = this.snap ? pace : lerp(this.pace ?? 0, pace, damp(5,dt));
+    const intensity = racing ? this.pace : 0;
+    this.flow.set(0,0);
 
     if (this.group.length) {
-      this.compose();
       follow = 7; lookFollow = 11; fov = 48;
+      if (racing) {
+        switch (this.shot) {
+          case 'rail': fov = 55+8*arc; targetRoll = -side*0.06*arc; break;
+          case 'crane': fov = 50+13*k; targetRoll = side*0.055*arc; break;
+          case 'fpv': fov = 54+13*k; break;
+          case 'front': fov = 52+9*k; targetRoll = -side*0.016*arc; break;
+          case 'side': case 'sled': case 'snow': case 'cable': fov = 50+5*arc; break;
+        }
+      }
+      this.compose(fov, racing);
       if (this.shot === 'gift' && this.fx?.falls.length) follow = lookFollow = 42;
       if (this.shot === 'fpv') targetRoll = bend * 0.4;
     } else if (sim.teamMode && sim.squads.length) {
@@ -436,10 +465,17 @@ export class CameraDirector {
         case 'fpv': back = -5.7; high = 2.2; offset = side * 2.4; break;
         case 'winner': back = 9 * Math.cos(a * 0.36); offset = 9 * Math.sin(a * 0.36); high = 4; break;
       }
+      if (racing && this.shot === 'chase') {
+        back = -12 - width*4 + 5*k; offset = -1.5+1.9*k; high = 5.8-5.1*k;
+      } else if (racing && this.shot === 'front') {
+        back += 2.6-3.2*k; high = 2.8-1.95*k; offset = side*(-1.9+2.8*k);
+      }
       _tp.copy(_tl).addScaledVector(_t, back).addScaledVector(_r, offset);
       _tp.y += high;
       follow = lookFollow = 7;
       fov = group ? 55 : 49;
+      if (racing && this.shot === 'chase') fov = 55+12*k;
+      if (racing && this.shot === 'front') fov = 52+9*k;
     } else switch (this.shot) {
       case 'orbit': {
         const intro = sim.state === 'intro';
@@ -467,6 +503,14 @@ export class CameraDirector {
         break;
       }
       case 'chase': {
+        if (racing) {
+          track.sample(s0 - 12 + 5*k, _tp, null, _r);
+          _tp.addScaledVector(_r, clamp(leader.lat*0.82 - 1.5 + 1.9*k,-7.4,7.4));
+          _tp.y += 5.8-5.12*k;
+          _tl.set(leader.x,leader.y+1.18,leader.z);
+          follow = 7; lookFollow = 11; fov = 54+13*k; targetRoll = 0.025*arc+bend*.4;
+          break;
+        }
         const launch = sim.state === 'race' && !this.reduced ? 1-smoothstep(0,4.4,sim.stateTime) : 0;
         const drift = Math.sin(T*0.66)*motion;
         track.sample(s0 - 13 - launch*9, _tp, null, _r);
@@ -540,6 +584,22 @@ export class CameraDirector {
         break;
       }
     }
+
+    // 선물·산타·직접 추적·상공 컷은 선명하게. 측면은 카메라가 선 쪽에 따라 반전한다.
+    if (racing) {
+      switch (this.shot) {
+        case 'chase': case 'fpv': this.flow.set(1.55,0); break;
+        case 'rail': case 'side': case 'sled': case 'snow': this.flow.set(0,side*1.55); break;
+        case 'crane': this.flow.set(1.12,side*.31); break;
+        case 'front': this.flow.set(-1.45,0); break;
+        case 'cable': this.flow.set(.8,side*(1-2*k)); break;
+        case 'shoulder': case 'relay': this.flow.set(.9,0); break;
+        case 'boost': this.flow.set(0,side); break;
+      }
+      this.flow.multiplyScalar(intensity);
+    }
+    this.rush = racing ? Math.min(.82,Math.abs(this.flow.x)*.5) :
+      motion * speed * (this.shot === 'fpv' ? 1 : this.shot === 'chase' ? 0.6 : 0);
 
     // 지형 아래로 내려가지 않게
     const ground = this.h(_tp.x, _tp.z) + 1.0;
