@@ -7,6 +7,7 @@ import { ceremonyCue } from './audio.js';
 import { SETTLE, compose } from './sequence.js';
 import { makeTitles } from './movie.js';
 import { aerial, follow } from './replayCamera.js';
+import { createPhotoFinish, SHUTTER } from './photoFinish.js';
 
 const smooth = THREE.MathUtils.smoothstep;
 const metals = ['#8ff6ff', '#ffd04e', '#e2eeff', '#ffa16c'];
@@ -216,6 +217,11 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
   hud.append(frame);
   const names = frame.querySelector('.ice-names');
   const titles = makeTitles(hud,skip), hero = createHero({runners, renderer});
+  const photo = createPhotoFinish({scene,camera,renderer,sim,highlights,renderRace});
+  // 기존 암전막 아래, 건너뛰기 버튼과 같은 영화 화면 안에 둔다.
+  hud.querySelector('#movie').insertAdjacentHTML('afterbegin', `<div class="finish-print">
+    <span>설원 그랑프리</span><div><span>오늘의 명장면</span><b>포토 피니시</b></div>
+  </div>`);
   const badges = [runners.tags,runners.ring,runners.bib,runners.bibBack];
   let plan, visibility, version, lastPage, skipped = false, settledLevel = -1;
   let lastTime = -1, phase = '', cuts = [], current, revealed, calm, raced = false;
@@ -293,7 +299,7 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
       frame.hidden = true; names.replaceChildren(); hud.classList.remove('ice-show');
       results.classList.remove('show'); titles.hide(); ceremonyCue('stop');
     }
-    highlights.reset(); cuts = []; plan = current = null; phase = '';
+    photo.stop(); highlights.reset(); cuts = []; plan = current = null; phase = '';
     skipped = raced = false; lastTime = -1;
   }
 
@@ -310,10 +316,24 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
       visibility = badges.map(m=>m.visible);
       calm = reduced;
       if (!raced || age >= SETTLE) skipped = true;
-      phase = 'intro'; titles.enter(phase);
+      version = sim.rosterVersion;
+      phase = !calm && !skipped && age < .25 && photo.start() ? 'photo' : 'intro';
+      titles.enter(phase);
       if (!skipped) ceremonyCue('intro');
     }
     for (const mesh of badges) mesh.visible = false;
+    if (phase === 'photo' || phase === 'freeze') {
+      if (age >= SETTLE || skipped || reduced || version !== sim.rosterVersion || !highlights.tape) {
+        photo.stop();
+        if (reduced) calm = true;
+        if (age < SETTLE) { phase = 'intro'; titles.enter(phase); }
+      } else {
+        if (phase === 'photo' && age >= SHUTTER) { phase = 'freeze'; titles.enter(phase); }
+        titles.animate('intro',age / SETTLE,false);
+        photo.render(dt,age);
+        return true;
+      }
+    }
     // 건너뛰기를 눌러도 마지막 패킷까지 점수를 확정한 뒤 결과를 그린다.
     if (age < SETTLE) {
       titles.animate(phase,age / SETTLE,calm);
@@ -363,7 +383,7 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
   }
 
   function dispose() {
-    reset(); release(); hero.dispose(); titles.dispose(); frame.remove();
+    reset(); release(); photo.dispose(); hero.dispose(); titles.dispose(); frame.remove();
   }
   return { update, skip, reset, dispose, get active() { return !!visibility; },
     get skipped() { return skipped; }, get phase() { return phase; },

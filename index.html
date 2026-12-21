@@ -245,6 +245,7 @@
 <div id="hud" hidden>
   <div id="top" class="glass">
     <div id="title">흔들흔들 쉐이킹런</div>
+    <div id="classGoal" hidden></div>
     <div id="timer">60</div>
     <div id="timerTrack"><div id="timerBar"></div></div>
     <div id="stateLabel"></div>
@@ -256,6 +257,7 @@
   <div id="podium" class="glass"></div>
   <div id="shotLabel" class="glass"></div>
   <div id="focusNames" hidden></div>
+  <div id="specialCaption" hidden><small></small><strong></strong></div>
   <div id="bottom" class="glass">
     <button id="btnStart">▶ 출발 <kbd>Space</kbd></button>
     <button id="btnHome" hidden title="방을 종료하고 모두 처음 화면으로 돌아갑니다">처음 화면으로</button>
@@ -277,6 +279,12 @@
       <div class="glass">
         <label>화질 <select id="graphics"><option value="auto">자동</option><option value="stable">안정 우선</option></select></label>
         <small id="graphicsInfo"></small>
+        <label>설원 모험 <select id="adventure">
+          <option value="auto">경기마다 교대</option><option value="avalanche">눈사태 대탈출</option>
+          <option value="express">크리스마스 특급</option><option value="whale">별빛 고래</option>
+          <option value="kingdom">얼음 왕국</option><option value="off">모험 끄기</option>
+        </select></label>
+        <small>자동 중계에서 한 경기 한 편 · 산타 우선</small>
         <label>편안한 시점 <input type="checkbox" id="calm"></label>
         <label>선수 비추기 <select id="watch"><option value="">선수 선택</option></select></label>
         <small>경기 중 순위표를 눌러도 6초간 비춰요.</small>

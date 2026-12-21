@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build && PAGE=s vite build",
     "relay": "node relay/server.mjs",
-    "test": "node test/motion.test.mjs && node test/carols.test.mjs && node test/director.test.mjs && node test/qr.test.mjs && node test/items.test.mjs && node --test test/awards.test.mjs test/highlights.test.mjs test/sequence.test.mjs test/honors.test.mjs test/quality.test.mjs test/math.test.mjs test/net-sim.test.mjs && node test/net.test.mjs",
+    "test": "node test/motion.test.mjs && node test/carols.test.mjs && node test/director.test.mjs && node test/qr.test.mjs && node test/items.test.mjs && node --test test/showPlan.test.mjs test/awards.test.mjs test/highlights.test.mjs test/sequence.test.mjs test/honors.test.mjs test/quality.test.mjs test/math.test.mjs test/net-sim.test.mjs && node test/net.test.mjs",
     "preview": "vite preview --port 5181",
     "e2e": "./scripts/e2e.sh",
     "deploy": "./scripts/deploy.sh"

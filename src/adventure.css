@@ -1,0 +1,13 @@
+#top:has(#classGoal:not([hidden])) #title, #hud:has(#specialCaption:not([hidden])) :is(#focusNames,#shotLabel) { display:none; }
+#classGoal { font-size:13px; font-weight:850; font-variant-numeric:tabular-nums; border-radius:5px; white-space:nowrap;
+  background:linear-gradient(100deg,#4ce5d937 var(--progress),#04153340 var(--progress)); color:#d6fffc; }
+#classGoal.lit { color:#ffef9e; background:#ffb22a33; text-shadow:0 0 10px #ffbd35; }
+#specialCaption { position:absolute; left:50%; transform:translateX(-50%); bottom:82px; padding:9px 38px 11px; text-align:center;
+  max-width:53vw; border-block:1px solid #aff5ff9e; background:linear-gradient(90deg,transparent,#061536e6 14% 86%,transparent);
+  line-height:1.2; color:white; text-shadow:0 2px 5px #032046; }
+#specialCaption small { font-size:clamp(13px,1.1vw,19px); font-weight:800; letter-spacing:.12em; color:#96f4ff; }
+#specialCaption strong { display:block; font-size:clamp(19px,2.3vw,38px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#specialCaption:is([data-kind=hero],[data-kind=miracle]) { border-color:#ffde88; color:#ffdf86; }
+#specialCaption:is([data-kind=hero],[data-kind=miracle]) small { color:white; }
+#broadcast .glass { max-height:calc(100vh - 155px); overflow:auto; }
+@media(max-width:760px) { #specialCaption { bottom:132px; padding-inline:16px; } #classGoal { font-size:10px; } }

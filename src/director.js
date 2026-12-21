@@ -9,6 +9,8 @@ const sunSide = (r) => (r.x * SUN_DIR.x + r.z * SUN_DIR.z >= 0 ? 1 : -1);
 
 // 드론 카메라 감독. 샷마다 '목표 위치·시선'을 계산하고, 카메라는 관성 있게 따라간다.
 export const SHOTS = {
+  avalanche:'눈사태 대탈출', express:'크리스마스 특급', whale:'별빛 고래', kingdom:'얼음 왕국',
+  hero:'각성', miracle:'우리 반의 기적', sprint:'결승 스프린트',
   orbit: '드론 오프닝',
   chase: '추격 드론',
   side: '측면 트래킹',
@@ -127,6 +129,7 @@ export class CameraDirector {
 
   // 아이템 폭주 중에도 일반 컷 하나는 끝까지 보장한다.
   allowItem() {
+    if (this.adventure?.active) return false;
     const s = this.sim;
     return this.auto && s.state === 'race' && !this.hold && s.stateTime >= 4.5 && s.timeLeft > 3.6 &&
       (!this.group.length || (!this.eventCut && this.shotTime >= 2.8 && s.stateTime - this.lastEvent >= 12 &&
@@ -386,6 +389,7 @@ export class CameraDirector {
       this.finale = false;
       this.shotTime = 99;
     }
+    if (this.adventure?.direct(dt)) return;
     if (this.auto) this.autoDirect();
     if (!this.auto && !SHOT_KEYS.includes(this.shot)) this.manual('chase');
     if (!this.group.length) this.featured.length = 0;

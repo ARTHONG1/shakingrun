@@ -10,6 +10,9 @@ import { CameraDirector, SHOTS, SHOT_KEYS } from './director.js';
 import { Dust, buildSnowfall } from './particles.js';
 import { Highlights } from './highlights.js';
 import { createCeremony } from './ceremony.js';
+import { createAdventure } from './adventure.js';
+import { createDaylight } from './world/daylight.js';
+import { SHAKE_TIMES } from './timing.js';
 import { createRush } from './world/rush.js';
 import { createFestival } from './world/festival.js';
 import { honors } from './honors.js';
@@ -64,8 +67,8 @@ scene.add(fill);
 const t0 = performance.now();
 const track = new Track();
 const heightFn = makeHeightFn(track);
-scene.add(buildTerrain(track, heightFn));
-scene.add(buildTrackMesh(track));
+const ground = [buildTerrain(track,heightFn),buildTrackMesh(track)];
+scene.add(...ground);
 const sky = buildSky();
 scene.add(sky.mesh);
 const props = buildProps(track, heightFn);
@@ -126,7 +129,8 @@ function openRoom(session) {
   if (DEMO) {
     syncMode(); hud.enter(); refreshMix();
     if (params.has('highlights')) {
-      sim.timeLeft = sim.duration = 36;
+      const seconds = Number(params.get('duration'));
+      sim.timeLeft = sim.duration = SHAKE_TIMES.includes(seconds) ? seconds : 36;
       startRace();
     }
     return;
@@ -176,6 +180,9 @@ const ceremony = createCeremony({sim,renderer,runners,scene,camera,highlights,re
 hud.resultsReady = () => ceremony.done;
 const rush = createRush(scene,track,camera);
 const festival = createFestival({scene,track,sim,props,sky,camera});
+const daylight = createDaylight({scene,sky,sun,fill,props,track,camera});
+const adventure = director.adventure = createAdventure({scene,track,camera,sim,quality,items,director,props,ground,
+  override:DEMO && params.get('adventure'),round:() => room?.round});
 hud.honors = () => honors(sim, room);
 let displayRatio;
 function resize() {
@@ -282,9 +289,12 @@ function frame(now = performance.now()) {
   room?.update();
   lobby?.update(dt);
   itemHud.update(dt);
+  adventure.update();
   // 최저 화질에서도 초당 20장 미만이면 시상식 시작 시 정지 구도로 전환한다.
   const calmAwards = director.reduced || (quality.level === 5 && quality.fps < 20);
+  const before = ceremony.phase;
   const onStage = ceremony.update(dt, time, quality.level, calmAwards);
+  if (ceremony.phase === 'freeze' && before === 'photo') audio.adventureCue('shutter');
   if (!onStage) renderRace(dt);
 
   // 상태 전환 효과음과 음악
@@ -356,10 +366,17 @@ function renderRace(dt, playback) {
   sky.mesh.position.copy(camera.position);
 
   festival.update(dt, time, quality.level, director.reduced, playback);
+  const progress = sim.state === 'finish' ? 1 : sim.state === 'race' ? 1-sim.timeLeft/sim.duration : 0;
+  daylight.update(progress,time,quality.level,director.reduced,adventure.glow);
   const flow = playback ? null : director.flow;
   rush.update(players,quality.level,flow && flow.lengthSq() > 0);
-  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt, flow);
+  // 깃털과 얼음이 프레임 대부분을 채우면 블룸이 선수 얼굴까지 번진다.
+  const special = adventure.active?.kind;
+  post.bloom.strength = special === 'hero' ? .042 : special === 'miracle' ? .13 :
+    special && special !== 'sprint' ? .18 : .5;
+  post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt, flow,
+    sky.uniforms.uSun.value, special === 'hero' ? 0 : sky.uniforms.uSunVis.value);
 }
 frame();
 
-window.__game = { THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, highlights, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };
+window.__game = { adventure, daylight, THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, highlights, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };

@@ -11,6 +11,19 @@ export function createRush(scene, track, camera) {
   const ice = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshStandardMaterial({ roughness:.23, metalness:.36, flatShading:true }), n);
   const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshBasicMaterial(), n*5);
+  // 표식마다 경주로 위 거리를 저장해 둔다. 점등과 파동은 색 버퍼를 갱신하지 않고 처리한다.
+  const meters = new THREE.InstancedBufferAttribute(new Float32Array(n*5), 1);
+  lights.geometry.setAttribute('aMeters', meters);
+  const wave = lights.userData.wave = new THREE.Vector4(track.length+40, 0, 0, 0);
+  lights.material.onBeforeCompile = sh => {
+    sh.uniforms.uGuide = { value: wave };
+    sh.vertexShader = 'attribute float aMeters; uniform vec4 uGuide;\n' + sh.vertexShader.replace(
+      '#include <color_vertex>', `#include <color_vertex>
+        float front = max(uGuide.w,smoothstep(0.,36.,uGuide.x-aMeters));
+        float crest = max(0.,cos(aMeters*.08727-uGuide.y));
+        crest *= crest;
+        vColor.rgb *= mix(.15,1.,front) + uGuide.z*(front*crest*crest*.66 + 3.*front*(1.-front));`);
+  };
   const flakes = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.5),
     new THREE.MeshBasicMaterial({ color:'#e5faff', transparent:true, opacity:.78, depthWrite:false }), MAX_PLAYERS*64);
   ice.name = 'iceStandards'; lights.name = 'guideLights'; flakes.name = 'strideSnow';
@@ -20,7 +33,8 @@ export function createRush(scene, track, camera) {
   scene.add(ice,lights,flakes);
   const gold = new THREE.Color(3.6,1.8,.42), cyan = new THREE.Color(.18,2.3,3.8);
   const blue = new THREE.Color('#63dde9'), purple = new THREE.Color('#9082fa');
-  function stamp(mesh,x,y,z,color) {
+  function stamp(mesh,x,y,z,color,s) {
+    if (mesh === lights) meters.setX(mesh.count,s);
     node.scale.set(x,y,z);
     node.updateMatrix();
     mesh.setMatrixAt(mesh.count,node.matrix);
@@ -36,11 +50,11 @@ export function createRush(scene, track, camera) {
       node.rotation.set(-Math.atan(next.y-point.y),yaw,0,'YXZ');
       node.position.copy(point).addScaledVector(right,sign*(edge-.18));
       node.position.y += .09;
-      stamp(lights,.105,.055,2.6,light);
+      stamp(lights,.105,.055,2.6,light,s);
       node.rotation.set(0,yaw,0,'YXZ');
       node.position.copy(point).addScaledVector(right,sign*(edge+1));
       node.position.y += .98;
-      stamp(lights,.09,1.95,.09,light);
+      stamp(lights,.09,1.95,.09,light,s);
       if (j%2) continue;
       const size = 2.5+rng()*2.1;
       node.position.copy(point).addScaledVector(right,sign*(edge+2.45));
@@ -49,7 +63,7 @@ export function createRush(scene, track, camera) {
       stamp(ice,.9,size,1.1,j%4 ? blue : purple);
       node.position.addScaledVector(right,-sign*.75);
       node.position.y += size*.28;
-      stamp(lights,.07,size*.95,.09,light);
+      stamp(lights,.07,size*.95,.09,light,s);
     }
   }
   const seeds = Array.from({length:64},()=>({ delay:rng()*.11, spread:rng()-.5, height:rng(), r:rng() }));

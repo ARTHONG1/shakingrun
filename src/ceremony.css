@@ -72,3 +72,54 @@
   .ice-names > div { padding: 1px 3px 4px; }
   .ice-names span span { font-size: 13px; }
 }
+
+/* 결승 특집 표지. 셔터는 빛 대신 상하의 짙은 필름 띠가 닫히며 금박 테두리를 남긴다. */
+#movie .finish-print { display:none }
+#movie:is([data-phase="photo"],[data-phase="freeze"])::before {
+  border:none; background:linear-gradient(#041326c9,transparent 23% 67%,#031536ed),
+    radial-gradient(ellipse at center,transparent 48%,#0a20474f 82%,#03091fc9);
+}
+#movie:is([data-phase="photo"],[data-phase="freeze"]) .finish-print {
+  display:block; position:absolute; inset:0; text-align:left; overflow:hidden; color:#ffe494;
+  font-size:clamp(12px,2.15vmin,32px); line-height:1; letter-spacing:.18em; white-space:nowrap;
+}
+#movie .finish-print > span {
+  display:flex; gap:.75em; align-items:center; position:absolute; top:6%; left:5%; text-shadow:0 .1em .4em #00122f;
+}
+#movie .finish-print > span::before {
+  content:''; width:2.1em; height:.94em; transform:skew(-25deg);
+  background:repeating-linear-gradient(90deg,#ffcd56 0 24%,transparent 24% 38%);
+}
+#movie .finish-print > div {
+  position:absolute; bottom:8%; left:5%; transform:skewX(-9deg); text-shadow:0 .12em .35em #041638;
+}
+#movie .finish-print div span { display:flex; align-items:center; gap:.7em; color:white }
+#movie .finish-print div span::after { content:''; width:6em; height:.12em; background:linear-gradient(90deg,#ffcc53,transparent) }
+#movie .finish-print b {
+  display:block; line-height:1.2; font-size:min(13vw,9.6vh); font-weight:1000; letter-spacing:-.065em;
+  background:linear-gradient(175deg,#fffcef 23%,#ffe390 52%,#ffb528 54%,#ffe18d 81%);
+  background-clip:text; color:transparent; text-shadow:none; -webkit-text-stroke:.012em #ffefbf;
+  filter:drop-shadow(0 .045em #8e400c) drop-shadow(0 .08em .08em #061535);
+}
+#movie .finish-print::before, #movie .finish-print::after {
+  content:''; position:absolute; inset:0; pointer-events:none;
+}
+#movie .finish-print::before {
+  border-block:3vh solid #051329; box-shadow:inset 0 0 0 1px #ffefa977;
+}
+#movie .finish-print::after {
+  inset:5.5% 4%; background:
+    linear-gradient(currentColor 0 0) right bottom / 2px 3em,
+    linear-gradient(currentColor 0 0) right bottom / 3em 2px;
+  background-repeat:no-repeat;
+}
+#movie[data-phase="photo"] .finish-print b { display:none }
+#movie[data-phase="freeze"] .finish-print::before {
+  border:1.8vmin solid #06142b; box-shadow:inset 0 0 0 .34vmin #ffda79,inset 0 0 0 .9vmin #06142b;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #movie[data-phase="freeze"] .finish-print::before { animation:finish-shutter .24s cubic-bezier(.2,.85,.3,1) both }
+  #movie[data-phase="freeze"] .finish-print > div { animation:finish-stamp .22s cubic-bezier(.16,.86,.36,1.12) both }
+}
+@keyframes finish-shutter { from { border-block-width:12vh } }
+@keyframes finish-stamp { from { opacity:.5; transform:translateX(-6%) skewX(-12deg) scale(1.12) } }

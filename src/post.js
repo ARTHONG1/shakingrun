@@ -125,20 +125,20 @@ export class Post {
     this.grade.uniforms.uAspect.value = w / h;
   }
 
-  render(time, fever, rush, dt, flow) {
+  render(time, fever, rush, dt, flow, sun = SUN_DIR, daylight = 1) {
     const cam = this.camera;
     // 태양을 화면에 투영해 빛살 중심으로 사용
-    const v = this._v.copy(SUN_DIR).multiplyScalar(3000).add(cam.position).project(cam);
+    const v = this._v.copy(sun).multiplyScalar(3000).add(cam.position).project(cam);
     this.god.uniforms.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
     const edge = Math.max(Math.abs(v.x), Math.abs(v.y));
-    const facing = cam.getWorldDirection(this._v).dot(SUN_DIR);
-    this.god.enabled = this.level < 2 && facing > 0 && edge < 1.2;
+    const facing = cam.getWorldDirection(this._v).dot(sun);
+    this.god.enabled = this.level < 2 && daylight > .001 && facing > 0 && edge < 1.2;
     // 해를 거의 정면으로 보면 빛살이 화면 중앙을 하얗게 덮으므로 다시 약하게
     const glare = THREE.MathUtils.smoothstep(facing, 0.85, 0.97);
-    this.god.uniforms.uSunVis.value = THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6) * (1 - THREE.MathUtils.smoothstep(edge, 0.95, 1.2));
+    this.god.uniforms.uSunVis.value = daylight * THREE.MathUtils.smoothstep(facing, 0.1, 0.6) * (1 - glare * 0.6) * (1 - THREE.MathUtils.smoothstep(edge, 0.95, 1.2));
     // 해를 정면으로 보면 눈이 적응하듯 노출을 낮춘다
     const dip = THREE.MathUtils.smoothstep(facing, 0.6, 0.95);
-    this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - dip * 0.28 - glare * 0.14, 1-Math.exp(-4*dt));
+    this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - daylight * (dip * 0.28 + glare * 0.14), 1-Math.exp(-4*dt));
     this.renderer.toneMappingExposure = this.exposure;
     this.grade.uniforms.uTime.value = time;
     this.grade.uniforms.uFever.value = fever;

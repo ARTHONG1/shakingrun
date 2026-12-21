@@ -2,6 +2,7 @@
 import { songs, chords, notes } from './carols.js';
 let ac, master, music, effects, duck, part, windGain, windFilter, muted = false;
 let state = 'home', cursor = 0, next = 0;
+let windBuffer, adventure;
 const ROOT = 130.8128; // C3
 const levels = { bgm: 65, sfx: 75 };
 try {
@@ -51,7 +52,8 @@ export function startAudio() {
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
   // 바람
-  const src = ac.createBufferSource(); src.buffer = noiseBuffer(6); src.loop = true;
+  windBuffer = noiseBuffer(6);
+  const src = ac.createBufferSource(); src.buffer = windBuffer; src.loop = true;
   windFilter = ac.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 500; windFilter.Q.value = 0.6;
   windGain = ac.createGain(); windGain.gain.value = 0.22;
   src.connect(windFilter); windFilter.connect(windGain); windGain.connect(effects);
@@ -172,8 +174,14 @@ export function setMusicState(value) {
   if (cue && value !== 'finish') ceremonyCue('stop');
   state = value;
   const t = ac.currentTime;
+  // 재시작하면 이전 경기의 예약음도 함께 감쇠시킨다.
+  if (adventure && (state === 'intro' || state === 'home' || state === 'countdown')) {
+    adventure.gain.setTargetAtTime(0, t, .015);
+    adventure = null;
+  }
   if (part) {
     const old = part;
+    old.gain.cancelScheduledValues(t);
     old.gain.setTargetAtTime(0, t, .025);
     setTimeout(() => old.disconnect(), 250);
   }
@@ -222,6 +230,100 @@ export function fanfare() {
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
     env(g, t + 0.8, 0.1, 0.06, 2.2);
     o.connect(lp); lp.connect(g); g.connect(effects); o.start(t + 0.8); o.stop(t + 3.2);
+  }
+}
+
+// --- 설원 모험. 긴 바람과 짧은 마찰음은 기존 소음 버퍼를 나눠 쓴다.
+function rush(t, from, to, attack, length, peak) {
+  const s = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = length <= .12 ? hat.buf : windBuffer;
+  bp.type = 'bandpass'; bp.Q.value = .8;
+  bp.frequency.setValueAtTime(from, t);
+  bp.frequency.exponentialRampToValueAtTime(to, t + length);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(peak, t + attack);
+  g.gain.linearRampToValueAtTime(0, t + length);
+  s.connect(bp); bp.connect(g); g.connect(adventure);
+  s.start(t, s.buffer === windBuffer ? Math.random() * 3 : 0); s.stop(t + length);
+}
+
+// 숨을 불어넣듯 음높이와 세기를 함께 올린 뒤 꼬리를 휘어 준다.
+function glide(t, from, crest, to, attack, length, peak, type = 'sine') {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(crest, t + attack);
+  o.frequency.exponentialRampToValueAtTime(to, t + length);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(peak, t + attack);
+  g.gain.linearRampToValueAtTime(peak * .65, t + length * .7);
+  g.gain.linearRampToValueAtTime(0, t + length);
+  o.connect(g); g.connect(adventure); o.start(t); o.stop(t + length);
+}
+
+/** 장면당 한 번 호출. 마지막 다섯 초의 심장 박동만 초마다 한 번씩 호출한다. */
+export function adventureCue(kind) {
+  if (ac?.state !== 'running' || muted || !levels.sfx) return;
+  const t = ac.currentTime;
+  if (kind === 'hush') {
+    // 현재 캐럴만 숨긴다. 시상식과 산타가 쓰는 duck에는 손대지 않는다.
+    if (cue || state === 'finish') return;
+    part.gain.cancelScheduledValues(t);
+    part.gain.setTargetAtTime(.1, t, .045);
+    part.gain.setTargetAtTime(1, t + .9, .07);
+    return;
+  }
+  if (!adventure) { adventure = ac.createGain(); adventure.connect(effects); }
+  if (kind === 'avalanche') {
+    rush(t, 165, 55, .34, 1.88, .68);
+    glide(t, 92, 68, 37, .28, 1.35, .12, 'triangle');
+    rush(t + .18, 410, 2450, .55, 1.45, .72);
+    rush(t + .75, 2100, 320, .12, .93, .43);
+  } else if (kind === 'express') {
+    // 두 관의 기적과 점점 빨라지는 레일 이음매 소리.
+    rush(t, 820, 2700, .13, 1.08, .42);
+    glide(t, 344, 392, 374, .14, .92, .105, 'triangle');
+    glide(t + .04, 469, 524, 499, .1, .83, .068);
+    for (let i = 0; i < 4; i++) {
+      const at = t + .18 + i * (.355 - i * .018);
+      glide(at, 220, 153, 82, .004, .082, .105, 'triangle');
+      rush(at, 1680, 450, .003, .09, .31);
+      rush(at + .096, 3100, 950, .003, .071, .23);
+    }
+  } else if (kind === 'whale') {
+    glide(t, 142, 328, 194, .51, 1.62, .105);
+    glide(t + .03, 284, 656, 388, .48, 1.59, .037);
+    rush(t, 480, 2150, .09, .62, .49);
+    rush(t + 1.08, 2100, 240, .14, .76, .62);
+    for (let i = 0; i < 4; i++) rush(t + 1.24 + i * .075, 4200, 980, .008, .1, .16 - i * .025);
+  } else if (kind === 'kingdom') {
+    for (const [dt, n, len] of [[0, 7, .24], [.27, 12, .18], [.48, 16, .72]]) {
+      horn(t + dt, n, len, .83, adventure);
+      bell(t + dt, ROOT * 4 * 2 ** (n / 12), .88, len + .43, adventure);
+    }
+    pad(t + .48, [0, 7, 12], .85, true, adventure);
+  } else if (kind === 'hero') {
+    glide(t, 330, 784, 1047, .095, .18, .125, 'triangle');
+    bell(t + .13, 1046.5, .93, .5, adventure);
+    bell(t + .2, 1568, .68, .46, adventure);
+  } else if (kind === 'miracle') {
+    // 별이 떠오르고 트리 꼭대기에서 작은 빛으로 흩어진다.
+    pad(t, [0, 7, 16], 1.46, false, adventure);
+    [0, 4, 7, 12, 16, 19].forEach((n, i) => pluck(t + i * .115, n + 12, .68, .54, adventure));
+    [1046.5, 2093, 1568, 2637, 2093].forEach((f, i) => bell(t + .72 + i * .09, f, .92 - i * .12, .8, adventure));
+  } else if (kind === 'pulse') {
+    glide(t, 128, 92, 48, .014, .18, .255, 'triangle');
+  } else if (kind === 'shutter') {
+    // 셔터 막이 닫혔다 열리고, 뒤늦게 불꽃이 터진다.
+    rush(t, 6100, 1400, .002, .041, .54);
+    glide(t, 490, 310, 154, .003, .052, .13, 'triangle');
+    rush(t + .069, 3600, 720, .002, .062, .46);
+    rush(t + .21, 380, 1850, .018, .52, .42);
+    [1318.5, 2093, 1568, 2637, 3136].forEach((f, i) => {
+      const at = t + .235 + i * .067;
+      rush(at, 7200, 2200, .002, .055, .14);
+      bell(at, f, .56 - i * .06, .62, adventure);
+    });
   }
 }
 
