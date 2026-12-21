@@ -1,4 +1,4 @@
-import { moveMath } from './mathMove.js';
+import { moveMath, moveTyping } from './mathMove.js';
 import { DEFAULT_TIME, feverSeconds } from './timing.js';
 import * as THREE from 'three';
 import { mulberry32, damp, clamp } from './noise.js';
@@ -37,6 +37,7 @@ export class RaceSim {
     this.teamCount = teamCount;
     this.teamMode = false;
     this.math = null;
+    this.typing = null;
     this.squads = [];
     this.duration = DEFAULT_TIME;
     this.timeLeft = this.duration;
@@ -59,6 +60,8 @@ export class RaceSim {
 
   /** 명단 교체: id가 같은 선수는 상태를 유지하고, 새 선수는 출발선에 세운다 */
   setRoster(roster, teamCount = this.teamCount) {
+    // 타자 경기는 출발 명단 전체를 고정한다. 이탈자의 마지막 점수와 팀 분모도 유지한다.
+    if (this.typing && this.state !== 'intro') return;
     this.teamCount = teamCount;
     const old = new Map(this.players.map((p) => [p.id, p]));
     const rnd = this.rnd;
@@ -78,7 +81,7 @@ export class RaceSim {
           burst: rnd() * 10,
           phase: rnd() * 6.28,
           rank: i + 1,
-          glow: 0, boost: 0, stars: r.stars ?? 0, starTime: 0, gain: 0, streak: r.streak ?? 0,
+          glow: 0, boost: 0, stars: r.stars ?? 0, starTime: 0, gain: 0, streak: r.streak ?? 0, best: r.best ?? 0,
           x: 0, y: 0, z: 0, yaw: 0, speed: 0, pose: this.state === 'race' ? 'run' : this.state === 'countdown' ? 'ready' : 'idle',
         };
         if (this.state === 'race' || this.state === 'finish') { p.steps = p.prevSteps = Math.floor(p.localSteps); }
@@ -93,7 +96,7 @@ export class RaceSim {
       if (fresh) {
         p.lat = p.lane0;
         if (this.state === 'race' || this.state === 'finish') {
-          if (this.math) this.mathMove(p, p.steps + p.stars, 0, true);
+          if (this.math) this.pointMove(p, p.steps + p.stars, 0, true);
           else p.dist = p.steps * METERS_PER_STEP - row * 2.2;
         }
       }
@@ -135,7 +138,7 @@ export class RaceSim {
     }
     if (state === 'finish') this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
     if (this.teamMode) this.pull(0, true);
-    else if (this.math) this.mathRun(0, true);
+    else if (this.math || this.typing) this.pointRun(0, true);
     else this.layout(0);
   }
 
@@ -144,10 +147,11 @@ export class RaceSim {
     this.stateTime = 0;
     this.timeLeft = this.duration;
     this.fever = false;
+    this.finalRanking = null;
     for (const p of this.players) {
       p.steps = 0; p.localSteps = 0; p.rateEst = 0; p.prevSteps = 0; p.hist = [0]; p.dist = -p.row * 2.2; p.vel = 0;
       p.lat = p.lane0; p.pose = 'idle'; p.rank = p.num; p.glow = 0;
-      p.gain = p.stars = p.starTime = p.boost = p.streak = p.speed = 0;
+      p.gain = p.stars = p.starTime = p.boost = p.streak = p.best = p.speed = 0;
     }
     if (this.teamMode) this.pull(0, true);
     else this.layout(0);
@@ -171,7 +175,7 @@ export class RaceSim {
 
   updateClock() {
     this.timeLeft = Math.max(0, this.duration - this.stateTime);
-    this.fever = !this.math && !this.teamMode && this.timeLeft <= feverSeconds(this.duration);
+    this.fever = !this.math && !this.typing && !this.teamMode && this.timeLeft <= feverSeconds(this.duration);
   }
 
   // 이동 보간은 짧게 제한하되 수업 시간은 느린 화면이나 탭 전환 때문에 늘어나지 않는다.
@@ -189,24 +193,33 @@ export class RaceSim {
     }
     if (this.state === 'race') {
       this.updateClock();
-      if (!this.online && !this.math) this.fakeInput(dt);
+      if (!this.online && !this.math && !this.typing) this.fakeInput(dt);
       if (this.timeLeft <= 0) {
         this.state = 'finish';
         this.stateTime -= this.duration;
-        for (const p of this.players) { p.prevSteps = p.steps; p.steps = Math.floor(p.localSteps); }
-        this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
+        if (!this.typing) {
+          for (const p of this.players) { p.prevSteps = p.steps; p.steps = Math.floor(p.localSteps); }
+          this.finalRanking = [...this.players].sort((a, b) => b.steps - a.steps);
+        }
       }
-    } else if (this.state === 'finish') {
+    } else if (!this.typing && this.state === 'finish') {
       // 늦게 도착한 마지막 흔들기(최대 1.5초)까지 반영한 뒤 순위를 확정한다
       if (this.stateTime < 1.5) this.finalRanking = [...this.players].sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps));
     }
 
+    if (this.typing) {
+      for (const p of this.players) {
+        p.best = Math.max(p.best, p.streak);
+        p.boost = p.starTime = p.stars = 0; // 수학 전용 이펙트·별 보너스는 쓰지 않는다.
+      }
+      return this.teamMode ? this.pull(dt) : this.pointRun(dt);
+    }
     if (this.math) {
       for (const p of this.players) {
         p.boost = Math.max(0, p.boost - dt * 0.85);
         p.starTime = Math.max(0, p.starTime - dt);
       }
-      if (!this.teamMode) return this.mathRun(dt);
+      if (!this.teamMode) return this.pointRun(dt);
     }
     if (this.teamMode) return this.pull(dt);
 
@@ -263,26 +276,27 @@ export class RaceSim {
     this.layout(dt);
   }
 
-  // 경과 시간으로 공통 거리를 정하고, 정답과 황금별로 번 거리만 따로 가속한다.
+  // 경과 시간으로 공통 거리를 정하고, 타자 점수 또는 수학 정답·황금별로 번 거리만 따로 가속한다.
   // 재접속 시 누적 지점에 바로 배치하고 종료 후에는 남은 가속만 마무리한다.
-  mathMove(obj, points, dt, snap) {
+  pointMove(obj, points, dt, snap) {
     const racing = this.state === 'race';
     const elapsed = racing ? this.stateTime : this.state === 'finish' ? this.duration : 0;
-    moveMath(obj, points, dt, snap, elapsed, racing, this.teamMode);
+    if (this.typing) moveTyping(obj, points, dt, snap, elapsed, racing);
+    else moveMath(obj, points, dt, snap, elapsed, racing, this.teamMode);
   }
 
-  mathRun(dt, snap = false) {
+  pointRun(dt, snap = false) {
     const racing = this.state === 'race', finished = this.state === 'finish';
     for (const p of this.players) {
-      p.steps = p.localSteps + p.stars;
-      this.mathMove(p, p.steps, dt, snap);
+      p.steps = this.typing ? p.localSteps : p.localSteps + p.stars;
+      this.pointMove(p, p.steps, dt, snap);
       if (racing) p.pose = 'run';
       p.glow = p.boost;
     }
-    this.sorted.sort((a,b) => b.steps-a.steps || b.dist-a.dist || a.num-b.num);
+    this.sorted.sort((a,b) => b.steps-a.steps || (this.typing ? 0 : b.dist-a.dist) || a.num-b.num);
     this.sorted.forEach((p,i,list) => {
       p.rank = list[i-1]?.steps === p.steps ? list[i-1].rank : i+1;
-      if (finished && p.speed < 0.4) p.pose = p.rank <= 3 ? 'win' : 'idle';
+      if (finished && p.speed < 0.4) p.pose = p.rank <= (this.typing ? 1 : 3) ? 'win' : 'idle';
     });
     if (finished) this.finalRanking = this.sorted;
     this.layout(dt);
@@ -301,15 +315,17 @@ export class RaceSim {
 
   pull(dt, snap = false) {
     // 전체 참가 규모에 맞춰 화면상 보폭만 조정한다. 전 팀 공통이며 출발 후엔 고정한다.
-    if (!this.math && this.state === 'intro') this.sledScale = METERS_PER_STEP / Math.max(1, this.players.length / Math.max(1, this.squads.length));
+    if (!this.math && !this.typing && this.state === 'intro') this.sledScale = METERS_PER_STEP / Math.max(1, this.players.length / Math.max(1, this.squads.length));
     for (const s of this.squads) {
       let sum = 0, stars = 0;
       for (const p of s.members) {
-        p.steps = Math.floor(p.localSteps) + p.stars;
+        p.steps = this.typing ? p.localSteps : Math.floor(p.localSteps) + p.stars;
         sum += p.steps; stars += p.stars;
       }
-      s.localSteps = sum; s.stars = stars;
-      if (this.math) this.mathMove(s, sum, dt, snap);
+      // 반올림은 표시할 때만 한다. 1/3과 3/10은 같은 등수가 아니다.
+      s.localSteps = this.typing ? sum / s.members.length : sum;
+      s.stars = this.typing ? 0 : stars;
+      if (this.math || this.typing) this.pointMove(s, s.localSteps, dt, snap);
       else {
         const target = sum * this.sledScale;
         if (snap) { s.dist = target; s.speed = 0; }
@@ -328,7 +344,7 @@ export class RaceSim {
         const p = s.members[j];
         const side = j % 2 ? 1 : j === s.members.length - 1 ? 0 : -1;
         p.rank = s.rank; p.speed = p.vel = s.speed; p.dist = s.dist;
-        if (this.math && this.state === 'race') p.pose = 'run';
+        if ((this.math || this.typing) && this.state === 'race') p.pose = 'run';
         p.lat = s.lat + side * span;
         this.place(p, s.dist + 3.6 + Math.floor(j / 2) * 1.85, p.lat);
         if (this.state === 'finish' && p.speed < 0.4) p.pose = s.rank === 1 ? 'win' : 'idle';
@@ -336,6 +352,7 @@ export class RaceSim {
       }
     }
     this.sorted.sort((a,b) => a.rank - b.rank || a.num - b.num);
+    if (this.typing && this.state === 'finish') this.finalRanking = this.sorted;
   }
 
   place(obj, distance, lateral) {

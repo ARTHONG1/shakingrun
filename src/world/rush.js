@@ -68,7 +68,10 @@ export function createRush(scene, track, camera) {
   }
   const seeds = Array.from({length:64},()=>({ delay:rng()*.11, spread:rng()-.5, height:rng(), r:rng() }));
   const budget = [64,56,40,24,12,0];
-  function update(players,level,active) {
+  let rewards;
+  function update(players,level,active,typing = false) {
+    if (typing) rewards ??= typingRewards(scene);
+    rewards?.(typing ? players : [], camera, level);
     flakes.count = 0;
     const limit = active ? budget[level] : 0;
     if (!limit) return;
@@ -93,4 +96,51 @@ export function createRush(scene, track, camera) {
     if (flakes.count) flakes.instanceMatrix.needsUpdate = true;
   }
   return { update };
+}
+
+// 한 드로 콜에 금빛 궤적과 양쪽 날개의 깃을 모은다. 위상만 사용해 리플레이에서도 같은 모양을 복원한다.
+function typingRewards(scene) {
+  const mesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+    new THREE.MeshBasicMaterial({ toneMapped:false }), MAX_PLAYERS * 22);
+  mesh.name = 'typingRewards';
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  const gold = new THREE.Color('#ffb514'), light = new THREE.Color('#fff2a6');
+  const node = new THREE.Object3D(), root = new THREE.Matrix4();
+  function stamp(x, y, z, width, height, depth, angle, tint) {
+    node.position.set(x,y,z);
+    node.rotation.set(0,0,angle);
+    node.scale.set(width,height,depth);
+    node.updateMatrix();
+    mesh.setMatrixAt(mesh.count,node.matrix.premultiply(root));
+    mesh.setColorAt(mesh.count++,tint);
+  }
+  return (players, camera, level) => {
+    mesh.count = 0;
+    for (const p of players) {
+      if (p.pose !== 'run' || !(p.streak >= 3)) continue;
+      const dist2 = camera.position.distanceToSquared(p);
+      if (dist2 < 2.4*2.4 || dist2 > 90*90) continue; // 1인칭 렌즈를 가리지 않는다.
+      root.makeRotationY(p.yaw).setPosition(p.x,p.y,p.z);
+      const n = level > 3 ? 3 : 6;
+      for (let side = -1; side <= 1; side += 2) {
+        for (let j = 0; j < n; j++) {
+          const t = (j + (p.phase / Math.PI) % 1) / n;
+          const size = .09 * (1 - t);
+          stamp(side*(.24 + .3*t), .36 + .12*Math.sin(5*t+p.phase), -.24-3.1*t,
+            size, size, 2.8/n, 0, j%2 ? light : gold);
+        }
+        if (p.streak < 5) continue;
+        for (let j = 0; j < 5; j++) {
+          const angle = .73 - j*.245 + .12*Math.sin(p.phase);
+          const reach = .66 - j*.065;
+          stamp(side*(.16 + reach*Math.cos(angle)), 1.02 + reach*Math.sin(angle), -.3-j*.042,
+            reach, .135, .085, side*angle, j%2 ? gold : light);
+        }
+      }
+    }
+    mesh.visible = mesh.count > 0;
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+  };
 }

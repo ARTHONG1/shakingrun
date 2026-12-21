@@ -299,6 +299,7 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
       frame.hidden = true; names.replaceChildren(); hud.classList.remove('ice-show');
       results.classList.remove('show'); titles.hide(); ceremonyCue('stop');
     }
+    if (sim.typing) results.replaceChildren();
     photo.stop(); highlights.reset(); cuts = []; plan = current = null; phase = '';
     skipped = raced = false; lastTime = -1;
   }

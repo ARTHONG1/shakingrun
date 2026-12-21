@@ -93,7 +93,7 @@ const sledView = {
 function syncMode() {
   if (sim.teamMode) sleds ??= new TeamSleds(scene, sledView);
   runners.tags.visible = !sim.teamMode;
-  document.getElementById('btnItems').hidden = sim.teamMode || !!sim.math;
+  document.getElementById('btnItems').hidden = sim.teamMode || !!sim.math || !!sim.typing;
   itemHud.render();
 }
 const runners = new Runners(MAX_PLAYERS);
@@ -215,14 +215,27 @@ function startRace() {
   audio.startAudio();
   if (sim.state === 'intro' && sim.players.length) sim.startCountdown();
 }
+let resultExpiry;
 function resetRace() {
+  clearTimeout(resultExpiry); resultExpiry = null;
+  if (sim.typing) ceremony.reset();
   sim.reset();
+  // 한 프레임 안에 재출발하더라도 지난 판을 먼저 닫는다.
+  if (sim.typing) room.update();
   director.auto = true;
   introTimer = 0;
   autoStart = false;
 }
 hud.onStart = startRace;
-hud.onReset = resetRace;
+hud.onReset = () => {
+  const rematch = sim.typing && sim.state === 'finish';
+  resetRace();
+  if (rematch && !document.getElementById('btnStart').disabled) startRace();
+};
+document.getElementById('btnGrade').onclick = () => {
+  if (!sim.typing) return;
+  resetRace(); lobby.editTyping();
+};
 const panel = document.getElementById('mixPanel');
 function refreshMix() {
   const {song, muted} = audio.mix();
@@ -248,7 +261,7 @@ hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
 function toggleItems() {
-  if (sim.teamMode || sim.math || room?.choosing || sim.state === 'race') return;
+  if (sim.teamMode || sim.math || sim.typing || room?.choosing || sim.state === 'race') return;
   if (room) room.setItems(!items.on); else items.setOn(!items.on);
   itemHud.render();
 }
@@ -259,7 +272,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button,summary')) || (e.key === ' ' && panel.contains(e.target))) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
-  else if (k === 'r') resetRace();
+  else if (k === 'r') hud.onReset();
   else if (k === 'a') { director.auto = true; }
   else if (k === 'm') hud.onMute();
   else if (k === 'i') toggleItems();
@@ -295,6 +308,9 @@ function frame(now = performance.now()) {
   const before = ceremony.phase;
   const onStage = ceremony.update(dt, time, quality.level, calmAwards);
   if (ceremony.phase === 'freeze' && before === 'photo') audio.adventureCue('shutter');
+  if (sim.typing && sim.state === 'finish' && ceremony.done && !resultExpiry) {
+    resultExpiry = setTimeout(resetRace, 30000);
+  }
   if (!onStage) renderRace(dt);
 
   // 상태 전환 효과음과 음악
@@ -369,7 +385,7 @@ function renderRace(dt, playback) {
   const progress = sim.state === 'finish' ? 1 : sim.state === 'race' ? 1-sim.timeLeft/sim.duration : 0;
   daylight.update(progress,time,quality.level,director.reduced,adventure.glow);
   const flow = playback ? null : director.flow;
-  rush.update(players,quality.level,flow && flow.lengthSq() > 0);
+  rush.update(players,quality.level,flow && flow.lengthSq() > 0, !!sim.typing);
   // 깃털과 얼음이 프레임 대부분을 채우면 블룸이 선수 얼굴까지 번진다.
   const special = adventure.active?.kind;
   post.bloom.strength = special === 'hero' ? .042 : special === 'miracle' ? .13 :

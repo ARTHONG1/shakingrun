@@ -47,6 +47,7 @@ export class Achievements {
     this.shown = new Set();
   }
   update(sim) {
+    if (sim.typing) return; // 임시 글자 점수는 합산 목표·기적 연출에 쓰지 않는다.
     const t = sim.stateTime;
     this.total = 0;
     for (const p of sim.players) {
@@ -63,6 +64,7 @@ export class Achievements {
   }
   reason(sim,p) {
     if (this.shown.has(p.id) || !score(p)) return '';
+    if (sim.typing) return p.streak >= 5 ? `${p.streak}연속 성공` : '';
     if (sim.math && p.streak >= 3) return `${p.streak}연속 정답`;
     const h = this.history.get(p.id);
     if (!h?.length) return '';

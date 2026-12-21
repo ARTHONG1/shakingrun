@@ -102,12 +102,12 @@
   #lobby.fold .lbR, #lobby.fold #lbUrl { display: none; }
   #lobby.fold #lbQr { width: 120px; }
   #lobby[hidden], #lobby.choosing :is(.lbL,.lbR), #btnItems[hidden] { display:none; }
-  #lobby.choosing { display:block; width:min(664px,96vw); max-height:calc(100dvh - 20px); transform:translate(-50%,-50%); padding:clamp(14px,3vw,28px);
+  #lobby.choosing { display:block; width:min(780px,96vw); max-height:calc(100dvh - 20px); transform:translate(-50%,-50%); padding:clamp(14px,3vw,28px);
     background:linear-gradient(135deg,#193760ed,#0b1b3af5); border-color:#ceeaff66; word-break:keep-all; overflow-wrap:anywhere; }
   #lobby.choosing :focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
   #modePicker { text-align:center; }
   #modePicker h2 { margin:0 0 20px; font-size:24px; }
-  #modePicker .choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  #modePicker .choices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
   #modePicker button { background:#122648cc; border:2px solid #ffffff36; color:white; font:inherit; font-weight:800; cursor:pointer; border-radius:16px; padding:16px 5px; }
   #modePicker button:hover { border-color:#fff9; }
   #modePicker button[aria-pressed=true] { background:#205690; border-color:#95e6ff; }
@@ -125,11 +125,11 @@
   #modePicker #lbConfirm, #mathPicker #mathConfirm { color:#291909; background:linear-gradient(#ffe9a9,#ffbd52); border:none; }
   #modePicker #lbConfirm { width:100%; margin-top:20px; }
   #lobby.choosing :is(#lbConfirm,#mathConfirm):enabled:hover { filter:brightness(1.08); }
-  @media(max-width:530px) {
-    #modePicker .choices { grid-template-columns:1fr; gap:8px; }
-    #modePicker .choices button { display:grid; grid-template-columns:32% 1fr; text-align:left; align-items:center; padding:11px 5px; }
-    #modePicker svg { grid-row:span 2; height:46px; margin:0; }
-    #modePicker small { margin-top:2px; }
+  @media(max-width:680px) {
+    #modePicker .choices { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    #modePicker .choices button { padding:11px 4px; }
+    #modePicker svg { height:46px; margin-bottom:4px; }
+    #modePicker small { margin-top:2px; font-size:12px; }
   }
   @media(max-height:460px) {
     #modePicker h2 { margin-bottom:10px; font-size:20px; }
@@ -237,6 +237,19 @@
          M230 392V437H255 M266 437L286 392L305 437M272 423H299 M310 392L327 414L344 392M327 414V437
          M386 437V392H400C419 392 419 418 400 418H386 M430 392V437"/>
   </symbol>
+  <symbol id="typingIcon" viewBox="0 0 90 60">
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 23H74M19 23V15H12" fill="none" stroke="#a1d6fa" stroke-width="4"/>
+      <rect x="27" y="2" width="36" height="28" rx="3" fill="#fff8df"/>
+      <path d="M34 8H41Q41 15 34 17M45 7V18M45 12H48M51 17H56" fill="none" stroke="#223257" stroke-width="2.6"/>
+      <path d="M24 22H66Q70 22 71 27L78 48Q80 57 72 57H18Q10 57 12 48L19 27Q20 22 24 22Z" fill="#d14268"/>
+      <path d="M21 25H69L77 46Q79 52 72 52H18Q11 52 13 46Z" fill="#ff8692"/>
+      <rect x="28" y="22" width="34" height="6" rx="3" fill="#62264d"/>
+      <path d="M24 34H66M21 41H69" stroke="#fff" stroke-width="4" stroke-dasharray="1 6"/>
+      <path d="M33 48H57" stroke="#ffecaa" stroke-width="4"/>
+      <path d="M76 1L78 7L84 9L78 11L76 17L74 11L68 9L74 7Z" fill="#ffd36b"/>
+    </g>
+  </symbol>
   <symbol id="piInsta" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".5"/></symbol>
   <symbol id="piBook" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></symbol>
 </svg>
@@ -261,7 +274,8 @@
   <div id="bottom" class="glass">
     <button id="btnStart">▶ 출발 <kbd>Space</kbd></button>
     <button id="btnHome" hidden title="방을 종료하고 모두 처음 화면으로 돌아갑니다">처음 화면으로</button>
-    <button id="btnReset">↺ 다시 <kbd>R</kbd></button>
+    <button id="btnReset"><span id="resetLabel">↺ 다시</span> <kbd>R</kbd></button>
+    <button id="btnGrade" hidden>급수 변경</button>
     <span class="sep"></span>
     <div id="shots">
       <button data-shot="auto">자동 <kbd>A</kbd></button>
@@ -328,6 +342,10 @@
           </svg>
           수학 레이스<small>문제 풀며 달리기 →</small>
         </button>
+        <button id="lbTyping" aria-controls="typingPicker">
+          <svg aria-hidden="true" viewBox="0 0 90 60"><use href="#typingIcon"/></svg>
+          타자 대결<small>한글로 달리기 →</small>
+        </button>
       </div>
       <strong id="shakeTimeLabel">경기 시간</strong>
       <div id="shakeTimes" role="group" aria-labelledby="shakeTimeLabel"></div>
@@ -379,6 +397,33 @@
         <button id="mathConfirm" disabled>학생 초대하기</button>
       </footer>
     </section>
+    <section id="typingPicker" hidden aria-labelledby="typingTitle">
+      <header>
+        <button id="typingBack">← 뒤로</button>
+        <h2 id="typingTitle" tabindex="-1">타자 대결</h2>
+        <span>정확히 친 한 글자마다 1점!</span>
+      </header>
+      <div class="typingBody">
+        <div class="typingRange"><strong id="typingGradeLabel">한글 급수</strong><small>쉬운 글자부터 긴 문장까지</small></div>
+        <div id="typingGrades" role="group" aria-labelledby="typingGradeLabel"></div>
+        <div class="typingSheet" aria-live="polite" aria-atomic="true">
+          <div><strong id="typingCourse"></strong><small>문제 예시</small></div>
+          <ol id="typingExamples"></ol>
+          <svg aria-hidden="true" viewBox="0 0 90 60"><use href="#typingIcon"/></svg>
+        </div>
+        <div class="typingOptions">
+          <div><strong id="typingTimeLabel">경기 시간</strong>
+            <div id="typingTimes" role="group" aria-labelledby="typingTimeLabel"></div>
+          </div>
+          <label>경기 방식<select id="typingTeams"></select></label>
+        </div>
+        <p id="typingRule"></p>
+      </div>
+      <footer>
+        <span id="typingStatus" role="status"></span>
+        <button id="typingConfirm">학생 초대하기</button>
+      </footer>
+    </section>
     <div class="lbL">
       <button id="lbGuide" aria-haspopup="dialog" aria-controls="resources"><svg class="piIcon" aria-hidden="true"><use href="#piBook"/></svg>수업 안내</button>
       <canvas id="lbQr"></canvas><button id="lbUrl" title="학생 초대 링크 복사"></button></div>
@@ -387,8 +432,11 @@
       <div id="lbCode" tabindex="-1">----</div>
       <div class="lbBar"><span id="lbCount">0명</span><span id="lbNet" class="wait">연결 중…</span>
         <span id="lbMode"></span><button id="lbEdit">모드 변경</button>
+        <button id="lbChangeMode" hidden>모드 변경</button>
         <button id="lbNew">방 종료</button><button id="lbFold">접기</button></div>
+      <div id="typingCounts" hidden></div>
       <div id="lbList"></div>
+      <p id="typingNotice" hidden>교사가 새로고침하면 방이 닫혀요. 새로고침한 학생은 다음 판부터 참가해요.</p>
       <div id="lbHint"></div>
     </div>
   </div>
@@ -406,7 +454,7 @@
       <span><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이</span>
     </button>
     <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
-    <p class="tagline">흔들거나 수학 문제를 풀며 달리는 우리 반 설원 레이스</p>
+    <p class="tagline">흔들기 · 수학 · 한글 타자로 달리는 우리 반 설원 레이스</p>
     <section class="welcome" aria-label="게임 시작">
       <form id="createForm">
         <input id="roomName" aria-label="방 이름 (선택)" maxlength="16" autocomplete="off" placeholder="방 이름 (선택)  ·  예: 3학년 2반" />
@@ -418,7 +466,7 @@
       <div id="homeStatus" role="status"></div>
       <ol class="how">
         <li><svg viewBox="0 0 32 32"><path d="M3 11V3h8m10 0h8v8M3 21v8h8m10 0h8v-8M9 9h5v5H9zm9 0h5v5h-5zM9 18h5v5H9zm9 0h2v3h3v2"/></svg>QR로 입장</li>
-        <li><svg viewBox="0 0 32 32"><g class="phone"><rect x="9" y="3" rx="3" width="14" height="26"/><path d="M15 25h2M5 10q-3 6 0 12m22-12q3 6 0 12"/></g></svg>흔들기 또는 수학</li>
+        <li><svg viewBox="0 0 32 32"><g class="phone"><rect x="9" y="3" rx="3" width="14" height="26"/><path d="M15 25h2M5 10q-3 6 0 12m22-12q3 6 0 12"/></g></svg>흔들기 · 수학 · 타자</li>
         <li><svg viewBox="0 0 32 32"><path d="M4 12h24v5H4zM6 17v11h20V17M16 12v16m0-16C2 13 6-4 16 12c10-16 14 1 0 0Z"/></svg>선물 눌러 쓰기</li>
       </ol>
     </section>
@@ -462,8 +510,8 @@
   <a href="https://classddok.com/" target="_blank" rel="noopener noreferrer">
     <svg class="piIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4H21V17H3ZM12 17V21M7 21H17M9 8L15 11L9 14Z"/></svg><span>클래스똑딱<small>수업에 쓸 프로그램과 자료 찾기</small></span></a>
   <details><summary>쉐이킹런 수업 안내</summary>
-    <ol><li>선생님이 방을 만들고 흔들기 개인전·팀전 또는 수학 레이스를 골라요. 흔들기는 15초부터 3분까지 시간을 고르고, 팀전은 2~8팀으로 나눠요.</li>
-      <li>‘학생 초대하기’를 누르면 QR과 방 번호가 나와요. 학생은 별명이나 번호로 입장하고, 팀전이면 팀도 골라요. 첫 학생이 들어오면 설정이 고정돼요.</li>
+    <ol><li>선생님이 방을 만들고 흔들기 개인전·팀전, 수학 레이스, 타자 대결 중 하나를 골라요. 흔들기는 15초부터 3분까지 시간을 고르고, 팀전은 2~8팀으로 나눠요.</li>
+      <li>‘학생 초대하기’를 누르면 QR과 방 번호가 나와요. 팀전이면 입장할 때 팀을 골라요. 흔들기와 수학은 첫 학생이 들어오면 설정이 고정돼요.</li>
       <li>흔들기 경기에서는 센서 사용을 허용해요. 서로 간격을 두고 출발 신호에 맞춰 두 손으로 휴대폰을 잡고 제자리에서 가볍게 흔들어요.</li>
       <li>흔들기 팀전에서는 팀원들의 걸음 수를 더해 선물 썰매를 끌어요. 아이템과 피버는 없어요.</li>
       <li>흔들기 개인전에서 아이템을 켰다면 선물을 받을 때 잠깐 멈춰 아이템 버튼을 눌러요. 개인전은 마지막 10초가 피버 타임(걸음 수 두 배)이에요. 15초 경기는 마지막 3초, 30초 경기는 마지막 5초예요.</li></ol>
@@ -475,9 +523,17 @@
       <li>모두 같은 속도로 달려요. 휴대폰을 흔들지 않고 보기 4개 중 정답을 고르면 1점을 얻고 20m 더 달려요.</li>
       <li>한 사람이 3문제 연속으로 맞힐 때마다 황금별이 자동으로 발동해 1점과 20m를 더 얻어요. 틀려도 획득한 별은 유지돼요. 정답 수와 별을 더한 점수로 순위를 정하고, 팀전은 팀원 점수를 합산해요.</li></ol>
   </details>
+  <details><summary>타자 대결 수업 안내</summary>
+    <ol><li>한글 9급부터 1급까지 예시를 보고 이번 판의 코스를 골라요. 학생 개인의 등급이 아니에요. 기본은 7급, 30초, 개인전이에요.</li>
+      <li>학생은 자동 별명으로 입장해요. 휴대폰도 가능하지만 공정한 대결을 위해 같은 종류의 키보드를 권장해요.</li>
+      <li>모두 같은 순서로 나온 글을 따라 쳐요. 낱말은 Space나 Enter, 문장은 Enter로 제출해요. 휴대폰에서는 ‘완료’를 눌러요.</li>
+      <li>앞에서부터 정확히 친 글자마다 1점이에요. 틀리면 고쳐서 계속 달릴 수 있어요. 띄어쓰기와 문장부호도 맞춰야 하지만 점수에는 들어가지 않아요.</li>
+      <li>팀전은 출발할 때의 팀원 1인당 평균 점수로 겨뤄요. 대기실에서 학생이 입장한 뒤에도 급수와 시간, 팀 수를 바꿀 수 있어요.</li></ol>
+  </details>
   <details><summary>개인정보 및 저장 안내</summary>
     <p>실명 대신 별명이나 번호를 사용하세요. 방 번호, 별명, 참가자 ID, 팀, 걸음 수, 수학 답안과 게임 정보는 중계 서비스를 거쳐 전달되고 교사 화면에 명단과 순위가 표시됩니다. 가속도 원본은 휴대폰에서만 처리합니다.</p>
-    <p>재접속을 위해 방과 참가 기록을 각 브라우저에 저장합니다. 공용 기기에서는 수업 뒤 방을 종료하고 사이트 데이터를 삭제하세요. 외부 자료는 새 탭에서 열리며 해당 사이트의 정책이 적용됩니다.</p>
+    <p>타자 대결에서는 입력 원문 대신 점수와 연속 성공 수를 전송합니다. 게임이 참가 기록을 브라우저에 저장하지 않으며 교사가 새로고침하면 방이 종료됩니다. 공개 중계에서는 별명과 점수 등이 다른 이용자에게 보일 수 있으며 중계사가 접속 로그를 남길 수 있습니다. 방 이름에 개인정보를 쓰지 마세요.</p>
+    <p>흔들기와 수학은 재접속을 위해 방과 참가 기록을 각 브라우저에 저장합니다. 공용 기기에서는 수업 뒤 방을 종료하고 사이트 데이터를 삭제하세요. 외부 자료는 새 탭에서 열리며 해당 사이트의 정책이 적용됩니다.</p>
   </details>
 </dialog>
 <script type="module" src="/src/main.js"></script>

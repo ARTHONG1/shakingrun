@@ -35,7 +35,7 @@ export function createAdventure(ctx) {
   let active, plan, stats, played, nextHero, previous, tick, hush, miracle, localRound = 0;
   function schedule() {
     const kind = destination(menu.value,round() ?? localRound);
-    plan = showPlan(sim.duration,items.on && !sim.teamMode && !sim.math,kind);
+    plan = showPlan(sim.duration,items.on && !sim.teamMode && !sim.math && !sim.typing,kind);
   }
   function leave() {
     if (!active) return;
@@ -75,7 +75,11 @@ export function createAdventure(ctx) {
     if (sim.state !== 'race') {
       leave();
       plan = null;
+      if (sim.typing) stats = null;
       goal.hidden = true;
+      if (sim.typing && card.lastElementChild.textContent) {
+        card.firstElementChild.textContent = card.lastElementChild.textContent = '';
+      }
       return;
     }
     const t = sim.stateTime;
@@ -90,6 +94,16 @@ export function createAdventure(ctx) {
     }
     previous = t;
     stats.update(sim);
+    goal.hidden = !!sim.typing;
+    if (!sim.typing) updateGoal();
+    const count = Math.ceil(sim.timeLeft);
+    if (count <= 5 && count > 0 && tick !== count) {
+      tick = count;
+      adventureCue('pulse');
+    }
+    if (!hush && sim.timeLeft <= .9) { hush = true; adventureCue('hush'); }
+  }
+  function updateGoal() {
     const unit = sim.math ? '문제' : '걸음';
     const text = `${stats.achieved ? '★ 목표 달성' : '우리 반'}  ${stats.total} / ${stats.goal}${unit}`;
     if (goal.textContent !== text) {
@@ -97,13 +111,6 @@ export function createAdventure(ctx) {
       goal.style.setProperty('--progress',`${Math.min(100,100*stats.total/stats.goal)}%`);
       goal.classList.toggle('lit',!!stats.achieved);
     }
-    goal.hidden = false;
-    const count = Math.ceil(sim.timeLeft);
-    if (count <= 5 && count > 0 && tick !== count) {
-      tick = count;
-      adventureCue('pulse');
-    }
-    if (!hush && sim.timeLeft <= .9) { hush = true; adventureCue('hush'); }
   }
   function choose(t) {
     const f = plan.feature, pick = () => d.coverage.select(sim)[0];
@@ -138,6 +145,7 @@ export function createAdventure(ctx) {
     if (!plan || !d.auto || d.hold || !sim.players.length) { leave(); return false; }
     const t = sim.stateTime;
     if (active && (t >= active.end || !sim.players.includes(active.p) || d.shot !== active.kind ||
+        (sim.typing && active.kind === 'hero' && active.p.streak < 5) ||
         (active.kind === 'sprint' && d.reduced))) leave();
     if (!active) choose(t);
     if (!active) return false;

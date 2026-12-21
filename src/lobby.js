@@ -1,7 +1,8 @@
 // 교사 대기실 패널: 방 번호·QR·입장 명단·팀 수·연결 상태. DOM과 캔버스로만 그린다.
 import { DEFAULT_TIME, SHAKE_TIMES, durationLabel } from './timing.js';
 import { drawQR } from './net/qr.js';
-import { isRelay } from './net/proto.js';
+import { isRelay, MAX_PLAYERS } from './net/proto.js';
+import { setupTyping, typingCounts } from './typingLobby.js';
 import { setupMath, mathLabel } from './mathpicker.js';
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +37,7 @@ export class Lobby {
     drawQR($('lbQr'), url, 6);
     drawQR($('raceQr'), url, 6);
     // 초대 전까지는 초안만 바꾸고, 수학 설정은 별도로 유지한다.
-    let duration = room.math ? DEFAULT_TIME : this.sim.duration;
+    let duration = room.math || room.typing ? DEFAULT_TIME : this.sim.duration;
     const times = $('shakeTimes');
     const selectTime = value => {
       duration = value;
@@ -57,15 +58,15 @@ export class Lobby {
     };
     $('lbSolo').onclick = () => pick(false);
     $('lbTeam').onclick = () => pick(true);
-    const invite = (n, config) => {
-      if (!room.choosing || room.order.length) return;
-      if (config) room.setTeams(n, config);
-      else room.setTeams(n, null, duration);
-      if (!room.choosing) {
+    const invite = (n, config = null, seconds = duration, typing = null) => {
+      if (!room.choosing || (room.order.length && !(room.typing && typing))) return;
+      if (room.setTeams(n, config, seconds, typing)) {
         this.el.scrollTop = 0;
         $('lbCode').focus({ preventScroll: true });
       }
     };
+    this.applyTyping = (n, seconds, typing) => invite(n, null, seconds, typing);
+    $('lbTyping').onclick = () => this.showTyping(false);
     $('lbConfirm').onclick = () => invite($('lbTeamOptions').hidden ? 1 : +$('lbTeams').value);
     const math = $('mathPicker');
     let ready = false;
@@ -83,14 +84,17 @@ export class Lobby {
     math.onkeydown = e => {
       if (e.key === 'Escape' && e.target !== $('mathTeams')) showMath(false);
     };
-    $('lbEdit').onclick = () => {
+    const changeMode = () => {
       if (room.order.length) return;
-      room.choosing = true; room.save(); pick(!room.math && room.teams > 1); this.render();
+      room.choosing = true; room.save(); this.render();
       this.el.scrollTop = 0;
-      $(room.math ? 'lbMath' : room.teams > 1 ? 'lbTeam' : 'lbSolo').focus();
+      $(room.typing ? 'lbTyping' : room.math ? 'lbMath' : room.teams > 1 ? 'lbTeam' : 'lbSolo').focus();
     };
-    if (!room.math && room.teams > 1) $('lbTeams').value = String(room.teams);
-    pick(!room.math && room.teams > 1);
+    $('lbEdit').onclick = () => room.typing ? this.editTyping() : changeMode();
+    $('lbChangeMode').onclick = changeMode;
+    const shakeTeam = !room.math && !room.typing && room.teams > 1;
+    if (shakeTeam) $('lbTeams').value = String(room.teams);
+    pick(shakeTeam);
     $('lbNew').onclick = () => confirm('방을 종료하고 처음으로 돌아갈까요? 명단과 점수가 지워져요.') && room.newRoom();
     $('lbFold').onclick = () => this.el.classList.add('fold');
     $('lbQr').onclick = () => this.el.classList.remove('fold');
@@ -101,6 +105,27 @@ export class Lobby {
       if (e.target.closest('.x')) { if (confirm(`${b.dataset.name} 학생을 내보낼까요?`)) room.remove(id); }
     };
     this.render();
+  }
+  // 결승 화면의 ‘급수 변경’에서도 경기 초기화 후 이 경로로 들어온다.
+  editTyping() {
+    if (!this.room.typing || this.sim.state !== 'intro') return;
+    this.room.choosing = true;
+    this.el.classList.remove('fold');
+    this.showTyping(true);
+  }
+  showTyping(editing) {
+    const r = this.room;
+    const back = () => {
+      $('typingPicker').hidden = true;
+      if (editing) r.choosing = false;
+      this.render();
+      $(editing ? 'lbEdit' : 'lbTyping').focus();
+    };
+    $('typingPicker').hidden = false;
+    setupTyping(r.typing, r.teams, editing, this.applyTyping, back);
+    this.render();
+    this.el.scrollTop = 0;
+    $('typingTitle').focus({ preventScroll: true });
   }
   net(on) {
     const pub = on.filter((u) => !isRelay(u)).length, rel = on.some(isRelay);
@@ -113,12 +138,16 @@ export class Lobby {
     const r = this.room, frag = document.createDocumentFragment();
     const team = this.sim.teamMode;
     this.el.classList.toggle('choosing', r.choosing);
-    if (!r.choosing) $('mathPicker').hidden = true;
-    $('modePicker').hidden = !r.choosing || !$('mathPicker').hidden;
+    if (!r.choosing) $('mathPicker').hidden = $('typingPicker').hidden = true;
+    $('modePicker').hidden = !r.choosing || !$('mathPicker').hidden || !$('typingPicker').hidden;
     const play = team ? `팀전 · ${r.teams}팀` : '개인전';
-    $('lbMode').textContent = r.math ? `수학 ${play} · ${mathLabel(r.math)}` : `${play} · ${durationLabel(this.sim.duration)}`;
-    $('lbEdit').hidden = !!r.order.length;
-    $('btnItems').hidden = team || r.choosing || !!r.math;
+    const prefix = r.typing ? `타자 대결 · 한글 ${r.typing.grade}급 · ` : '';
+    $('lbMode').textContent = r.math ? `수학 ${play} · ${mathLabel(r.math)}` : `${prefix}${play} · ${durationLabel(this.sim.duration)}`;
+    $('lbEdit').hidden = !!r.order.length && !r.typing;
+    $('lbEdit').textContent = r.typing ? '급수·시간·팀 변경' : '모드 변경';
+    $('lbChangeMode').hidden = !r.typing || !!r.order.length;
+    $('typingNotice').hidden = !r.typing;
+    $('btnItems').hidden = team || r.choosing || !!r.math || !!r.typing;
     $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);
     const players = team ? [...this.sim.players].sort((a,b) => a.teamIdx - b.teamIdx) : this.sim.players;
     for (const p of players) {
@@ -131,9 +160,12 @@ export class Lobby {
       frag.append(d);
     }
     this.list.replaceChildren(frag);
-    $('lbCount').textContent = `${this.sim.players.length}명`;
-    $('lbHint').textContent = !players.length ? 'QR을 찍거나 방 번호를 입력해요' + (team ? ' · 입장할 때 팀을 선택해요' : ' · 별명이나 번호로 입장해요')
+    $('typingCounts').hidden = !r.typing || !team;
+    if (r.typing && team) typingCounts(players, this.teams.slice(0, r.teams));
+    $('lbCount').textContent = r.typing ? `${players.length} / ${MAX_PLAYERS}명` : `${players.length}명`;
+    $('lbHint').textContent = !players.length ? 'QR을 찍거나 방 번호를 입력해요' + (team ? ' · 입장할 때 팀을 선택해요' : r.typing ? ' · 별명은 자동으로 정해져요' : ' · 별명이나 번호로 입장해요')
       : team && this.sim.squads.length < 2 ? '두 팀 이상 입장하면 출발할 수 있어요.'
+      : r.typing ? '한글 입력을 확인한 뒤 ▶ 출발 · ' + (team ? '팀원 1인당 평균 점수로 겨뤄요.' : '정확히 친 한 글자마다 1점이에요.')
       : r.math ? '준비되면 ▶ 출발 · 흔들지 않고 휴대폰에서 정답을 골라요.'
       : '준비되면 ▶ 출발 · 학생 입장 후에는 모드가 고정돼요.';
     this.update(1);
@@ -147,6 +179,10 @@ export class Lobby {
       this.state = this.sim.state;
       this.badge.classList.toggle('show', this.state === 'race');
       this.badge.setAttribute('aria-pressed', 'false');
+      const typingFinish = this.state === 'finish' && !!this.sim.typing;
+      $('btnGrade').hidden = !typingFinish;
+      $('resetLabel').textContent = typingFinish ? '바로 재대결' : '↺ 다시';
+      $('btnHome').textContent = typingFinish ? '방 종료' : '처음 화면으로';
       $('btnHome').hidden = this.state !== 'finish';
       $('btnStart').hidden = this.state === 'finish';
     }

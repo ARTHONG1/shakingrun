@@ -2,6 +2,7 @@
 import './teamhud.css';
 import { clockText, feverSeconds } from './timing.js';
 import { Vector3 } from 'three';
+import { typingGap, typingScore } from './awards.js';
 import { METERS_PER_STEP } from './sim.js';
 
 const $ = (id) => document.getElementById(id);
@@ -44,19 +45,22 @@ export class HUD {
   /** 명단·팀 수가 바뀌면 순위표와 팀표를 다시 만든다 */
   rebuild() {
     const s = this.sim, el = this.el;
-    if (this.teamMode !== !!s.teamMode || this.mathGrade !== s.math?.grade) {
+    if (this.teamMode !== !!s.teamMode || this.mathGrade !== s.math?.grade || this.typingGrade !== s.typing?.grade) {
       this._state = '';
       el.podium.classList.remove('show');
       el.podium.replaceChildren();
     }
     this.teamMode = !!s.teamMode;
     this.mathGrade = s.math?.grade;
+    this.typingGrade = s.typing?.grade;
     this.rosterVersion = s.rosterVersion;
-    el.root.classList.toggle('math-mode', !!s.math);
-    el.title.textContent = s.math ? `${s.math.grade}학년 · 수학 레이스` : this.baseTitle;
-    el.left.querySelector('h3').textContent = s.math ? '개인 순위 · 정답 + ★' : '개인 순위';
-    el.right.querySelector('h3').textContent = s.math ? '팀 순위 · 정답 + ★' : '팀 순위 · 흔들기 합계';
-    el.board.style.height = s.math ? `calc(var(--row-step) * ${Math.min(8, s.players.length)})` : '';
+    // 점수와 연속 성공 칸을 갖는 공통 전광판 스타일.
+    el.root.classList.toggle('math-mode', !!(s.math || s.typing));
+    el.root.classList.toggle('typing-mode', !!s.typing);
+    el.title.textContent = s.typing ? `한글 ${s.typing.grade}급 · 타자 대결` : s.math ? `${s.math.grade}학년 · 수학 레이스` : this.baseTitle;
+    el.left.querySelector('h3').textContent = s.typing ? '개인 순위 · 점수' : s.math ? '개인 순위 · 정답 + ★' : '개인 순위';
+    el.right.querySelector('h3').textContent = s.typing ? '팀 순위 · 1인당 평균' : s.math ? '팀 순위 · 정답 + ★' : '팀 순위 · 흔들기 합계';
+    el.board.style.height = s.math || s.typing ? `calc(var(--row-step) * ${Math.min(8, s.players.length)})` : '';
     el.root.classList.toggle('team-mode', this.teamMode);
     el.left.hidden = this.teamMode;
     el.right.hidden = !this.teamMode || !s.squads.length;
@@ -79,7 +83,7 @@ export class HUD {
       r.children[1].style.background = p.color.getStyle();
       r.children[2].textContent = p.name; // 학생이 입력한 이름은 텍스트로만 넣는다
       r._rk = r.children[0]; r._m = r.children[3];
-      if (s.math) {
+      if (s.math || s.typing) {
         r._streak = document.createElement('small');
         r._streak.className = 'streak';
         r.insertBefore(r._streak, r._m);
@@ -121,9 +125,9 @@ export class HUD {
     return { row, place, score, bar, tag };
   }
 
-  // 화면 보간 거리 대신 실제 팀 합계와 시뮬레이션의 공동 순위를 그대로 표시한다.
+  // 화면 보간 거리 대신 실제 팀 점수와 시뮬레이션의 공동 순위를 그대로 표시한다.
   updateTeams() {
-    const list = this.sim.squads; // RaceSim.pull에서 합계·팀 번호 순으로 정렬했다.
+    const list = this.sim.squads; // RaceSim.pull에서 점수·팀 번호 순으로 정렬했다.
     const board = this.el.teams;
     const max = Math.max(1, list[0]?.localSteps ?? 0);
     list.forEach((q, i) => {
@@ -143,14 +147,14 @@ export class HUD {
           e.tag.textContent = active ? `★ ${q.name} +1` : q.name;
         }
       }
-      const total = Math.floor(q.localSteps);
+      const total = this.typingGrade ? q.localSteps : Math.floor(q.localSteps);
       if (e.max !== max || e.total !== total) {
         e.max = max;
         e.bar.style.transform = `scaleX(${total / max})`;
       }
       if (e.total !== total) {
         e.total = total;
-        e.score.textContent = this.mathGrade ? mathScore(total, q.stars) : `${total.toLocaleString('ko-KR')}회`;
+        e.score.textContent = this.typingGrade ? typingScore(total) : this.mathGrade ? mathScore(total, q.stars) : `${total.toLocaleString('ko-KR')}회`;
       }
     });
     return list;
@@ -187,25 +191,32 @@ export class HUD {
   update(dt, director, SHOTS, fps, quality) {
     const s = this.sim, el = this.el;
 
-    if (this.teamMode !== !!s.teamMode || this.mathGrade !== s.math?.grade || this.rosterVersion !== s.rosterVersion) this.rebuild();
+    if (this.teamMode !== !!s.teamMode || this.mathGrade !== s.math?.grade || this.typingGrade !== s.typing?.grade || this.rosterVersion !== s.rosterVersion) this.rebuild();
 
     // 긴 경기와 수학은 분:초, 짧은 흔들기 경기는 마지막 10초에 소수점까지 표시한다.
     const duration = s.math?.duration ?? s.duration;
     const t = s.state === 'race' ? Math.max(0, s.timeLeft) : s.state === 'finish' ? 0 : duration;
-    const clock = s.math || duration > 60 ? clockText(t)
+    const clock = s.math || s.typing || duration > 60 ? clockText(t)
       : t < 10 && s.state === 'race' ? (Math.ceil(t * 10) / 10).toFixed(1) : String(Math.ceil(t)).padStart(2, '0');
     if (el.timer.textContent !== clock) el.timer.textContent = clock;
-    const fever = !s.math && !this.teamMode && s.state === 'race' && s.fever;
-    el.timer.classList.toggle('hot', fever || ((this.teamMode || !!s.math) && s.state === 'race' && t <= feverSeconds(duration)));
+    const fever = !s.typing && !s.math && !this.teamMode && s.state === 'race' && s.fever;
+    const hot = s.typing ? t <= 5 : fever || ((this.teamMode || !!s.math) && t <= feverSeconds(duration));
+    el.timer.classList.toggle('hot', s.state === 'race' && hot);
     el.timerBar.style.transform = `scaleX(${t / duration})`;
 
     if (s.state !== this._state) {
       this._state = s.state;
-      el.state.textContent = { intro: '대기 중 · 스페이스로 출발', countdown: '준비!', race: s.math ? '3연속 정답 → 황금별!' : '흔들어!', finish: '경기 종료' }[s.state];
+      el.state.textContent = { intro: '대기 중 · 스페이스로 출발', countdown: '준비!', race: s.typing ? '3연속 금빛 궤적 · 5연속 날개' : s.math ? '3연속 정답 → 황금별!' : '흔들어!', finish: '경기 종료' }[s.state];
       el.root.dataset.state = s.state;
       el.board.inert = el.teams.inert = s.state !== 'race';
       el.podium.classList.remove('show');
+      if (s.typing && s.state !== 'finish') el.podium.replaceChildren();
       if (s.state !== 'countdown') { el.count.className = ''; this._count = null; }
+    }
+
+    if (s.typing && s.state === 'race' && t <= 5) {
+      const gap = typingGap(s);
+      if (el.state.textContent !== gap) el.state.textContent = gap;
     }
 
     // 카운트다운 3-2-1-GO
@@ -221,7 +232,7 @@ export class HUD {
     if (this.teamMode) {
       const standings = this.updateTeams();
       this.updateTags(director.cam, standings);
-    } else if (s.math) this.updateMathBoard();
+    } else if (s.math || s.typing) this.updatePointBoard();
     else this.updateIndividuals();
 
     // 점수가 확정된 뒤에만 시상한다. 재경기로 넘어간 뒤 실행되는 타이머는 두지 않는다.
@@ -257,7 +268,7 @@ export class HUD {
   }
 
   // 등수와 화면 위치를 분리해 공동 입상자도 한 줄씩 보여 준다.
-  updateMathBoard() {
+  updatePointBoard() {
     const list = this.sim.sorted || this.sim.players;
     for (let i = 0; i < list.length; i++) {
       const p = list[i], r = this.rowOf.get(p);
@@ -275,14 +286,14 @@ export class HUD {
       }
       if (r._score !== p.localSteps) {
         r._score = p.localSteps;
-        r._m.textContent = mathScore(p.steps, p.stars);
+        r._m.textContent = this.typingGrade ? typingScore(p.steps) : mathScore(p.steps, p.stars);
       }
-      const active = this.sim.state === 'race' && p.starTime > 0;
+      const active = this.sim.state === 'race' && (this.typingGrade ? p.streak >= 3 : p.starTime > 0);
       if (r._combo !== p.streak || r._star !== active) {
         r._star = active;
         r.classList.toggle('gold-star', active);
         const n = r._combo = p.streak;
-        r._streak.textContent = active ? '황금별!' : n >= 3 ? `${n}연속` : '';
+        r._streak.textContent = !this.typingGrade && active ? '황금별!' : n >= 3 ? `${n}연속` : '';
         r._streak.dataset.tier = n >= 15 ? 15 : n >= 10 ? 10 : n >= 5 ? 5 : n >= 3 ? 3 : 0;
       }
       r.classList.toggle('glow', p.boost > 0.4);
@@ -292,9 +303,9 @@ export class HUD {
   renderPodium() {
     const { podium, teams } = this.el, s = this.sim;
     const list = this.teamMode ? s.squads : s.finalRanking || s.sorted;
-    const photo = !list.some(p => p.localSteps >= 1);
+    const photo = !s.typing && !list.some(p => p.localSteps >= 1);
     podium.innerHTML = '<h2></h2><div class="squad-results" tabindex="0" aria-label="전체 결과"></div>';
-    podium.querySelector('h2').textContent = photo ? '우리 반 완주 기념' :
+    podium.querySelector('h2').textContent = s.typing ? `🏆 타자 대결 · ${this.teamMode ? '팀 평균' : '개인전'}` : photo ? '우리 반 완주 기념' :
       `🏆 ${this.teamMode ? '팀전' : '개인전'} · ${s.math ? '정답 + 황금별' : '최종 순위'}`;
     const results = podium.querySelector('.squad-results');
     list.forEach((p, i) => {
@@ -309,7 +320,7 @@ export class HUD {
         row.children[0].textContent = placeLabel(p.rank, isTied(list, i));
         row.children[1].textContent = p.name;
         const n = Math.floor(p.localSteps);
-        row.children[2].textContent = s.math ? `${n}개 + ★${p.stars} = ${p.steps}점` : `${(n * METERS_PER_STEP).toFixed(0)}m · ${n}회`;
+        row.children[2].textContent = s.typing ? typingScore(n) : s.math ? `${n}개 + ★${p.stars} = ${p.steps}점` : `${(n * METERS_PER_STEP).toFixed(0)}m · ${n}회`;
       }
       if (photo) { delete row.dataset.rank; row.children[0].textContent = '완주'; }
       results.append(row);

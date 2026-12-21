@@ -58,7 +58,10 @@ function rate(tape, who, end, out) {
       const d = h[j].data, prev = h[j - 1].data;
       const center = Math.abs(h[j].time - time + 1.2);
       let points = 0, text = '';
-      if (tape.math && d[p + STARS] > prev[p + STARS]) {
+      if (tape.typing && d[p + STREAK] > prev[p + STREAK] && d[p + STREAK] >= 3) {
+        const wings = d[p + STREAK] >= 5;
+        points = wings ? 160 : 110; text = wings ? '날개 각성' : '금빛 궤적';
+      } else if (tape.math && d[p + STARS] > prev[p + STARS]) {
         points = 140; text = '황금별 획득';
       } else if (tape.math && d[p + SCORE] > prev[p + SCORE]) {
         const streak = d[p + STREAK];
@@ -82,7 +85,7 @@ function rate(tape, who, end, out) {
     bonus += 60 + contributors * 3;
   }
   if (passed(h, start, mid, end, who, tape.targets, tape.math)) {
-    if (!bonus || !tape.math) kind = who.solo ? '접전 끝 추월' : '썰매 추월';
+    if (!bonus || (!tape.math && !tape.typing)) kind = who.solo ? '접전 끝 추월' : '썰매 추월';
     bonus += 120;
   }
   if (!bonus && h[mid].fever) { kind = '피버 질주'; bonus = 55; }
@@ -99,6 +102,7 @@ class Tape {
     this.sim = sim;
     this.version = sim.rosterVersion;
     this.math = !!sim.math;
+    this.typing = !!sim.typing;
     this.team = !!sim.teamMode;
     this.players = sim.players.slice();
     this.squads = sim.squads?.slice() ?? [];
@@ -126,7 +130,7 @@ class Tape {
 
   matches(sim) {
     if (this.sim !== sim || this.version !== sim.rosterVersion || this.team !== !!sim.teamMode ||
-        this.math !== !!sim.math || sim.players.length !== this.players.length ||
+        this.math !== !!sim.math || this.typing !== !!sim.typing || sim.players.length !== this.players.length ||
         (sim.squads?.length ?? 0) !== this.squads.length) return false;
     for (let i = 0; i < this.players.length; i++) if (sim.players[i] !== this.players[i]) return false;
     for (let i = 0; i < this.squads.length; i++) if (!sim.squads.includes(this.squads[i])) return false;

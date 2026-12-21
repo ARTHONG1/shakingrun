@@ -1,10 +1,20 @@
+// 최대 40명일 때 서로 다른 두 팀 평균은 최소 1/(20×20)점 차. 표시에서만 반올림한다.
+export const typingScore = points => `${Math.round(points * 1000) / 1000}점`;
+
+export function typingGap(sim) {
+  const [first, second] = sim.teamMode ? sim.squads : sim.sorted;
+  if (!second) return first ? typingScore(first.localSteps) : '';
+  const diff = first.localSteps - second.localSteps;
+  return diff ? `${sim.teamMode ? '평균 ' : ''}${typingScore(diff)} 차` : '공동 1위';
+}
+
 // 시상용 좌표만 계산한다. 선수 배열의 인덱스는 Runners의 옷·얼굴·이름과 일치해야 한다.
 export function awardLayout(sim) {
   const { players, teamMode } = sim;
   const list = teamMode ? sim.squads : sim.finalRanking || players;
-  const points = p => Math.floor(p.localSteps) + (!teamMode && sim.math ? p.stars || 0 : 0);
+  const points = p => sim.typing ? p.localSteps : Math.floor(p.localSteps) + (!teamMode && sim.math ? p.stars || 0 : 0);
   const entries = list.map(p => ({ p, points: points(p) })).sort((a, b) => b.points - a.points);
-  const photo = !entries[0]?.points;
+  const photo = !sim.typing && !entries[0]?.points;
   const byRank = new Map(), ranks = new Map();
   let rank = 0;
   entries.forEach(({ p, points }, i) => {
@@ -18,7 +28,8 @@ export function awardLayout(sim) {
     phase: p.phase || 0, pose: 'win', yaw: 0, speed: 0, x: 0, y: 0, z: 0 }));
   const groups = [];
   let width = 0, depth = 0;
-  for (const rank of [2, 1, 3, 0]) {
+  // 타자 대결은 우승자만 단상에 서고 나머지는 실제 등수를 유지한 채 응원석에 선다.
+  for (const rank of sim.typing ? [1] : [2, 1, 3, 0]) {
     const members = cast.filter(p => p.rank === rank);
     if (!members.length) continue;
     const cols = Math.min(members.length, Math.ceil(Math.sqrt(members.length * 2.5)));
@@ -39,7 +50,7 @@ export function awardLayout(sim) {
     g.x -= width / 2;
     for (const p of g.members) p.x += g.x;
   }
-  const fans = cast.filter(p => p.rank > 3), terraces = [];
+  const fans = cast.filter(p => p.rank > (sim.typing ? 1 : 3)), terraces = [];
   const cols = Math.max(8, Math.ceil(Math.sqrt(fans.length * 3.7)));
   for (let i = 0; i < fans.length; i += cols) {
     const row = terraces.length, members = fans.slice(i, i + cols);

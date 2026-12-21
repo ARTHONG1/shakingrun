@@ -109,6 +109,8 @@
   }
   @media (prefers-reduced-motion: reduce) { *, body::before { animation: none !important; transition: none !important; } }
 </style>
+<link rel="stylesheet" href="./src/typewriter.css">
+<link rel="stylesheet" href="./src/typingPhone.css">
 <link rel="stylesheet" href="/src/mathphone.css" />
 </head>
 <body>
@@ -121,7 +123,7 @@
       <label for="iRoom">초대 코드 <small>· 선생님 화면의 숫자 4자리</small>
         <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="초대 코드 4자리" enterkeyhint="next" />
       </label>
-      <label for="iName">별명 또는 번호 <small>· 실명은 쓰지 마세요</small>
+      <label id="nameLabel" for="iName">별명 또는 번호 <small>· 실명은 쓰지 마세요</small>
         <input id="iName" maxlength="8" placeholder="별명 또는 번호" enterkeyhint="go" />
       </label>
       <div id="roomStatus" role="status"></div>
@@ -137,6 +139,19 @@
   <section id="vPlay" class="glass">
     <div id="net"><span id="dot"></span><span id="netT" role="status">연결 준비</span><button id="bChase" hidden aria-controls="chase" aria-expanded="false">경주 보기</button><button id="bLeave">방 바꾸기</button></div>
     <div id="netHelp" class="warn" role="status"></div>
+    <div id="typingPhone" hidden>
+      <div class="tp-line"><strong id="tpName"></strong><span id="tpGrade"></span><button type="button" id="tpSound" aria-pressed="true">소리 켬</button></div>
+      <div class="tp-stats"><b id="tpTimer"></b><b id="tpScore"></b><span id="tpCombo"></span><span id="tpRank"></span></div>
+      <div class="tp-sheet">
+        <div id="tpPrompt" aria-live="polite"></div>
+        <div id="tpNext"></div>
+      </div>
+      <div id="tpEntry"><input id="tpInput" aria-label="한글 타자 입력" aria-describedby="tpPrompt tpHint" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="90" enterkeyhint="done" placeholder="여기를 눌러 입력" />
+        <button type="button" id="tpSubmit">완료 ↵</button>
+      </div>
+      <div id="tpHint" role="status"></div>
+      <div id="tpMachine" aria-hidden="true"></div>
+    </div>
     <div id="player"><div id="me"></div><div id="team"></div></div>
     <div id="msg">입장하는 중…</div>
     <div id="ownLabel" hidden>내가 흔든 횟수</div>

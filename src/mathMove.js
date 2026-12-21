@@ -13,3 +13,14 @@ export function moveMath(obj, points, dt, snap, elapsed, racing, teamMode) {
   obj.dist = elapsed * MATH_PACE + obj.gain - (obj.row ?? 0) * 2.2;
   obj.speed = (racing ? MATH_PACE : 0) + obj.vel;
 }
+
+// 타자는 확정 글자를 지우면 점수가 줄어든다. 앞·뒤 모두 보간하고, 연속 성공은 거리에 넣지 않는다.
+export function moveTyping(obj, points, dt, snap, elapsed, racing) {
+  const target = points * 3;
+  if (snap || obj.gain == null) obj.gain = target;
+  const delta = Math.min(40 * dt, Math.max(-24 * dt, (target - obj.gain) * damp(5, dt)));
+  obj.gain += delta;
+  obj.dist = elapsed * MATH_PACE + obj.gain - (obj.row ?? 0) * 2.2;
+  obj.vel = dt > 0 ? delta / dt : 0;
+  obj.speed = Math.max(0, (racing ? MATH_PACE : 0) + obj.vel);
+}

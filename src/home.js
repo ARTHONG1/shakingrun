@@ -57,7 +57,7 @@ export function home({ demo, params, open, audio }) {
   }
   form.onsubmit = e => {
     e.preventDefault();
-    if (canRestore && !confirm('새 방을 만들면 이전 방의 저장된 기록이 사라져요. 계속할까요?')) return;
+    if (canRestore && !confirm('흔들기나 수학을 선택하면 이전 방의 저장 기록이 바뀌어요. 타자 대결은 저장하지 않아요. 계속할까요?')) return;
     start(null);
   };
   let busy = false;

@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { typingScore } from './awards.js';
 import './movie.css';
 
 export function makeTitles(hud, skip) {
@@ -39,7 +40,8 @@ export function makeTitles(hud, skip) {
     find('.tie').textContent = tied ? `공동 ${rank}위` : '';
     name.textContent = entries.length <= 3 ? entries.map(e=>e.name).join(' · ') : `${entries.length}${team ? '팀' : '명'} 공동 수상`;
     name.style.fontSize = `calc(${Math.min(1,5/Array.from(name.textContent).length)} * var(--name))`;
-    find('em').textContent = `${team ? '팀 합계  ' : ''}${pts.toLocaleString('ko-KR')}${sim.math ? '점' : '회'}`;
+    find('em').textContent = sim.typing ? `${team ? '팀 평균  ' : ''}${typingScore(entries[0].localSteps)}` :
+      `${team ? '팀 합계  ' : ''}${pts.toLocaleString('ko-KR')}${sim.math ? '점' : '회'}`;
     view.classList.toggle('calm',calm);
     title.hidden = false;
   }
@@ -48,7 +50,11 @@ export function makeTitles(hud, skip) {
     const out = MathUtils.smoothstep(u,.92,1), fade = 1-MathUtils.smoothstep(u,0,.14);
     veil.style.opacity = calm || phase === 'finale' ? 0 : Math.max(out, phase === 'intro' ? 0 : fade) * .77;
   }
-  function hide() { view.hidden = true; hud.classList.remove('cinema'); }
+  function hide() {
+    view.hidden = true; hud.classList.remove('cinema');
+    name.textContent = find('.tie').textContent = find('.laurel b').textContent = find('em').textContent = find('.reprise span').textContent = '';
+    delete view.dataset.rank;
+  }
   function dispose() { removeEventListener('keydown',key); view.remove(); }
   return { enter, reveal, animate, hide, dispose };
 }

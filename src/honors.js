@@ -4,6 +4,11 @@ export function honors(sim, room) {
   const add = (title, list) => {
     if (list.length && results.length < 2) results.push({title, names:list.map(p => p.name)});
   };
+  if (sim.typing) {
+    const best = Math.max(0, ...sim.players.map(p => p.best ?? 0));
+    if (best) add(`최장 연속 성공 · ${best}연속`, sim.players.filter(p => p.best === best));
+    return results;
+  }
   if (sim.teamMode) add('한마음상', sim.squads.filter(q => q.members.length && q.members.every(p => p.localSteps >= 1)));
   if (sim.math && room && sim.players.length) {
     const quiz = p => room.players.get(p.id)?.quiz;

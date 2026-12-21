@@ -1,6 +1,6 @@
 // 교사 PC ↔ 학생 폰 메시지(바이너리, 리틀엔디언). 방 = 주제 두 개.
 //  학생→교사  <방>/u : HELLO [1,id32,team,nameLen,name…] · STEPS [2,id32,round,raw16] · BYE [3,id32] · USE [4,id32,round,item]
-//                     ANSWER [5,id32,round,seq16,choice]
+//                     ANSWER [5,id32,round,seq16,choice] · TYPING [6,id32,round,seq16,raw16,streak16,best16]
 //  교사→학생  <방>/d : STATE [10,round,state,tleft16(0.1초),teams,tag16,n, n×(id32,rank,team,raw16)] · KICK [11,id32,why]
 //                     ITEMS [12,round,on,n, n×(id32,item,flags)] · EVENT [13,round,kind,item,n, n×id32]
 //  tag = 교사 화면마다 다른 임의 값. 같은 방 번호를 다른 교사가 쓰고 있는지 알아본다.
@@ -81,18 +81,32 @@ export function answer(id, round, seq, choice, tag) {
   return tagged(b,tag);
 }
 
-export function state(round, st, tleft, teams, tag, list, math = null, duration = DEFAULT_TIME) {
+export function validTyping(c) {
+  return !!c && Number.isInteger(c.grade) && c.grade >= 1 && c.grade <= 9 && [30,60,120,180].includes(c.duration);
+}
+
+// 원문·키 입력 없이 누적 점수만 보낸다. 지우면 점수는 줄어도 갱신 번호는 항상 증가한다.
+export function typingProgress(id, round, seq, score, streak, best, tag) {
+  const b = new Uint8Array(14), v = new DataView(b.buffer);
+  b[0] = 6; v.setUint32(1,id,true); b[5] = round;
+  v.setUint16(6,seq,true); v.setUint16(8,score,true);
+  v.setUint16(10,streak,true); v.setUint16(12,best,true);
+  return tagged(b,tag);
+}
+
+export function state(round, st, tleft, teams, tag, list, math = null, duration = DEFAULT_TIME, typing = null, choosing = false) {
   const n = Math.min(list.length, MAX_PLAYERS);
   const base = 9 + n * 8;
   // 1분은 기존 형식. 다른 흔들기 경기는 끝에 전체 시간(초)을 1바이트로 넣어 도중 재접속도 지원한다.
-  const extra = math ? 5 + math.topics.length + 11*n : Number(duration !== DEFAULT_TIME);
+  const extra = math ? 5 + math.topics.length + 11*n : typing ? 6 + 6*n : Number(duration !== DEFAULT_TIME);
   const b = new Uint8Array(base + extra), v = new DataView(b.buffer);
-  if (!math && extra) b[base] = duration;
+  if (!math && !typing && extra) b[base] = duration;
   b[0] = 10; b[1] = round; b[2] = st; v.setUint16(3, Math.max(0, Math.round(tleft * 10)), true); b[5] = teams; v.setUint16(6, tag, true); b[8] = n;
   for (let i = 0; i < n; i++) {
     const p = list[i], o = 9 + i * 8;
     v.setUint32(o, p.id, true); b[o + 4] = p.rank; b[o + 5] = p.team; v.setUint16(o + 6, Math.min(65535, p.raw), true);
   }
+  if (choosing) b[5] |= 32; // 방 번호는 사용 중이지만 모드 확정 전에는 입장하지 않는다.
   if (math) {
     b[5] |= 128; // 수학 STATE 표시
     const mask = math.tables.reduce((bits,d) => bits | (1 << (d-2)),0);
@@ -105,6 +119,14 @@ export function state(round, st, tleft, teams, tag, list, math = null, duration 
       v.setUint16(o,p.seq,true); v.setUint32(o+2,p.seed,true); v.setUint16(o+6,p.streak,true);
       v.setUint16(o+8,Math.min(2000,Math.max(0,Math.ceil(p.wait))) | (p.review ? 32768 : 0),true);
     }
+  } else if (typing) {
+    b[5] |= 64; // 타자 STATE: 급수·시간·공통 시드 + 학생별 갱신 번호와 연속 성공
+    b[base] = typing.grade; b[base+1] = typing.duration;
+    v.setUint32(base+2,typing.seed,true);
+    for (let i=0, o=base+6; i<n; i++,o+=6) {
+      const p = list[i];
+      v.setUint16(o,p.seq,true); v.setUint16(o+2,p.streak,true); v.setUint16(o+4,p.best,true);
+    }
   }
   return b;
 }
@@ -116,7 +138,7 @@ export function decode(b) {
   const v = new DataView(b.buffer, b.byteOffset, b.length), t = b[0];
   if (t & 128) {
     const type = t & 127;
-    if (![1,2,3,4,5,11,12,13].includes(type) || b.length > 6 + MAX_PLAYERS * 6) return null;
+    if (![1,2,3,4,5,6,11,12,13].includes(type) || b.length > 6 + MAX_PLAYERS * 6) return null;
     const msg = decode(new Uint8Array([type, ...b.subarray(3)]));
     return msg && { ...msg, tag: v.getUint16(1, true) };
   }
@@ -128,6 +150,11 @@ export function decode(b) {
     return { t, round: b[1], on: !!b[2], list };
   }
   if (b.length < 5) return null;
+  if (t === 6 && b.length === 14) {
+    const seq = v.getUint16(6,true), raw = v.getUint16(8,true), streak = v.getUint16(10,true), best = v.getUint16(12,true);
+    if (!seq || streak > best || best > raw) return null;
+    return { t, id:v.getUint32(1,true), round:b[5], seq, raw, streak, best };
+  }
   if (t === 5 && b.length === 9 && b[8] < 4) return { t, id:v.getUint32(1,true), round:b[5], seq:v.getUint16(6,true), choice:b[8] };
   if (t === 4 && b.length === 7 && b[6] >= 1 && b[6] <= 6) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
   if (t === 13 && b[2] >= 1 && b[2] <= 4 && b[3] <= 6 && b[4] <= MAX_PLAYERS && b.length === 5 + b[4] * 4) {
@@ -139,9 +166,9 @@ export function decode(b) {
   if (t === 2 && b.length === 8) return { t, id: v.getUint32(1, true), round: b[5], raw: v.getUint16(6, true) };
   if (t === 3 && b.length === 5) return { t, id: v.getUint32(1, true) };
   if (t === 10 && b.length >= 9 && b[2] <= 3 && b[8] <= MAX_PLAYERS) {
-    const teams = b[5] & 127, n = b[8], base = 9 + n*8, list = [];
-    if (teams < 1 || teams > 8 || b.length < base) return null;
-    let math = null, q = base, stride = 10;
+    const teams = b[5] & 31, choosing = !!(b[5] & 32), n = b[8], base = 9 + n*8, list = [];
+    if (teams < 1 || teams > 8 || b[5] >= 192 || b.length < base || (choosing && (b[2] || n))) return null;
+    let math = null, typing = null, q = base, stride = 10;
     if (b[5] & 128) {
       q += 5 + b[base+4];
       // 수학 시간의 상위 비트가 0인 이전 방은 황금별 없이 읽는다.
@@ -150,8 +177,13 @@ export function decode(b) {
       const tables = [2,3,4,5,6,7,8,9].filter(d => b[base+3] & (1 << (d-2)));
       math = { grade:b[base], level:b[base+1], duration:(b[base+2] & 127)*60, tables, topics:[...b.subarray(base+5,q)] };
       if (!validMath(math)) return null;
+    } else if (b[5] & 64) {
+      q += 6; stride = 6;
+      if (b.length !== q + n*stride) return null;
+      typing = { grade:b[base], duration:b[base+1], seed:v.getUint32(base+2,true) };
+      if (!validTyping(typing)) return null;
     } else if (b.length !== base && (b.length !== base + 1 || !SHAKE_TIMES.includes(b[base]))) return null;
-    const duration = math?.duration ?? b[base] ?? DEFAULT_TIME;
+    const duration = math?.duration ?? typing?.duration ?? b[base] ?? DEFAULT_TIME;
     for (let i=0; i<n; i++, q+=stride) {
       const o = 9 + i*8;
       if (!b[o+4] || b[o+4] > n || b[o+5] >= teams) return null;
@@ -161,10 +193,13 @@ export function decode(b) {
         Object.assign(p,{ seq:v.getUint16(q,true), seed:v.getUint32(q+2,true), streak:v.getUint16(q+6,true), wait:flags & 32767, review:!!(flags & 32768) });
         p.stars = stride === 11 ? b[q+10] : 0;
         if (p.stars * 3 > p.raw || p.wait > 2000 || p.streak > p.raw || p.raw > p.seq) return null;
+      } else if (typing) {
+        Object.assign(p,{ seq:v.getUint16(q,true), streak:v.getUint16(q+2,true), best:v.getUint16(q+4,true) });
+        if (p.streak > p.best || p.best > p.raw || (!p.seq && p.raw)) return null;
       }
       list.push(p);
     }
-    return { t, round:b[1], st:b[2], tleft:v.getUint16(3,true)/10, teams, tag:v.getUint16(6,true), list, math, duration };
+    return { t, round:b[1], st:b[2], tleft:v.getUint16(3,true)/10, teams, tag:v.getUint16(6,true), list, math, typing, duration, choosing };
   }
   if (t === 11 && b.length === 6) return { t, id: v.getUint32(1, true), why: b[5] };
   return null;

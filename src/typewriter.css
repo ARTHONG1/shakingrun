@@ -1,0 +1,35 @@
+/* 크기가 정해진 부모 안에서 비율을 유지한다. 짧은 화면에서도 키와 종이가 함께 보인다. */
+.tw-machine {
+  display:block;
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  pointer-events:none;
+  user-select:none;
+  -webkit-user-select:none;
+  font-family:'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',system-ui,sans-serif;
+  text-anchor:middle;
+  font-weight:900;
+  letter-spacing:normal;
+  text-shadow:none;
+}
+.tw-machine .tw-keys { font-size:27px; }
+.tw-machine .tw-lit { fill:#ffb127; stroke:#fffab4; stroke-width:3; opacity:0; }
+.tw-machine .tw-ink {
+  fill:#202638;
+  white-space:pre;
+  font-family:'Apple SD Gothic Neo','Malgun Gothic',monospace;
+  font-weight:800;
+  text-shadow:.55px .8px #57452e63;
+}
+.tw-machine .tw-composing { fill:#006f78; }
+.tw-machine .tw-error { fill:#c71933; }
+.tw-machine .tw-hammer { opacity:0; }
+.tw-machine .tw-return { transform-origin:97px 130px; }
+.tw-machine .tw-spokes, .tw-machine .tw-hammer { transform-origin:0 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .tw-machine .tw-slide { transition:transform 85ms ease-out; }
+  .tw-machine .tw-spokes { transition:transform 135ms ease-out; }
+  .tw-machine .tw-caret { animation:tw-blink 1.1s steps(2,end) infinite; }
+}
+@keyframes tw-blink { 0%,45%,100% { opacity:1; } 60%,85% { opacity:.24; } }

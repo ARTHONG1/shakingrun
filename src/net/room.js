@@ -27,10 +27,12 @@ export class Room {
     this.onNet = onNet;
     this.players = new Map(); // id → {id,name,team,raw,score,seen,last}
     this.order = [];
+    this.waiting = new Map(); // 타자 경기 도중 도착한 다음 판 참가자
     this.round = 0;
     this.teams = 1;
     this.math = null;
-    this.mathDirty = false;
+    this.typing = null;
+    this.progressDirty = false;
     this.choosing = !!session.chooseMode;
     this.soloItems = items?.on ?? true;
     this.stateAt = Date.now();
@@ -63,7 +65,11 @@ export class Room {
     // 예비 서버는 필요할 때만 연결한다(비용 절약): 공개 중계가 하나라도 안 되거나, 예비 서버에 학생이 있을 때
     this.relayPoll = setInterval(() => document.visibilityState === 'visible' && this.checkRelay(), 10000);
     setTimeout(() => this.checkRelay(), 2500);
-    addEventListener('pagehide', () => this.save());
+    addEventListener('pagehide', () => {
+      if (!this.typing) return this.save();
+      if (!this.closing) this.closeRoom();
+      this.link.stop();
+    });
   }
 
   get studentUrl() {
@@ -97,7 +103,7 @@ export class Room {
     this.lastState = this.sim.state;
   }
   save() {
-    if (this.closing) return;
+    if (this.closing || this.choosing || this.typing) return;
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), name: this.name, code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
@@ -107,11 +113,22 @@ export class Room {
       }));
     } catch {}
   }
+  closeRoom(replace = false) {
+    for (const id of [...this.order, ...this.waiting.keys()]) this.link.publish(P.topicDown(this.code), P.kick(id, replace ? 1 : 2, this.tag));
+    this.waiting.clear();
+    this.closing = true; // 새로고침 전 저장이 예전 방을 되살리지 않게
+    if (this.typing) {
+      this.order = [];
+      this.players.clear();
+      this.sim.reset();
+      this.applyRoster();
+    } else if (!this.choosing) {
+      try { localStorage.removeItem(KEY); } catch {}
+    }
+  }
   /** 새 방 번호로 처음부터 */
   newRoom(replace = false) {
-    for (const id of this.order) this.link.publish(P.topicDown(this.code), P.kick(id, replace ? 1 : 2, this.tag));
-    this.closing = true; // 새로고침 전 저장이 예전 방을 되살리지 않게
-    try { localStorage.removeItem(KEY); } catch {}
+    this.closeRoom(replace);
     const url = new URL(location.href);
     url.searchParams.delete('room');
     url.searchParams.set('teacher', '1');
@@ -123,26 +140,32 @@ export class Room {
   applyRoster() {
     this.sim.teamMode = this.teams > 1;
     this.sim.math = this.math;
+    this.sim.typing = this.typing;
     this.sim.setRoster(this.order.map((id) => {
       const p = this.players.get(id);
       if (this.math) p.quiz ??= startQuiz(id);
-      return { id, name:p.name, team:p.team, score:p.score, streak:p.quiz?.streak, stars:p.quiz?.stars };
+      return { id, name:p.name, team:p.team, score:p.score, streak:p.streak ?? p.quiz?.streak, best:p.best, stars:p.quiz?.stars };
     }), this.teams);
     this.onRoster?.();
   }
-  setTeams(n, math = null, duration = DEFAULT_TIME) {
+  setTeams(n, math = null, duration = DEFAULT_TIME, typing = null) {
     if (!math && !SHAKE_TIMES.includes(duration)) return false;
     if (math !== null && !P.validMath(math)) return false;
-    if (!Number.isInteger(n) || n < 1 || n > 8 || this.order.length || this.sim.state !== 'intro') return false;
+    if (typing !== null && (math || !P.validTyping({ grade:typing.grade, duration }))) return false;
+    if (!Number.isInteger(n) || n < 1 || n > 8 || this.sim.state !== 'intro') return false;
+    if (this.order.length && !(this.typing && typing)) return false;
+    if (typing && n !== this.teams) this.order.forEach((id,i) => { this.players.get(id).team = i % n; });
+    this.typing = typing ? { grade:typing.grade, duration, seed:0 } : null;
     this.teams = n;
     this.math = math;
     this.sim.timeLeft = this.sim.duration = math?.duration ?? duration;
     this.choosing = false;
-    this.items?.setOn(!math && n === 1 && this.soloItems);
+    this.items?.setOn(!math && !typing && n === 1 && this.soloItems);
     this.applyRoster(); this.save(); this.broadcast();
     return true;
   }
   remove(id) {
+    if (this.typing && this.sim.state !== 'intro') return;
     if (!this.players.delete(id)) return;
     this.order = this.order.filter((x) => x !== id);
     this.link.publish(P.topicDown(this.code), P.kick(id, 0, this.tag));
@@ -151,18 +174,35 @@ export class Room {
 
   recv(b) {
     const m = P.decode(b);
-    if (!m || m.t > 5 || !m.id || m.tag !== this.tag) return;
+    if (!m || m.t > 6 || !m.id || m.tag !== this.tag || this.closing) return;
     const now = performance.now();
     let p = this.players.get(m.id);
     if (m.t === 1) { // HELLO
       if (!m.name) return;
       if (!p) {
-        if (this.choosing || this.order.length >= P.MAX_PLAYERS || m.team >= this.teams) return;
+        if (this.choosing || m.team >= this.teams) return;
         p = { id: m.id, name: m.name, team: m.team, raw: 0, score: 0, seen: now, last: now };
+        if (this.typing) {
+          p.seq = p.streak = p.best = 0;
+          if (this.sim.state !== 'intro') { // 출발 명단과 팀 평균의 분모 고정
+            if (this.waiting.has(p.id) || this.waiting.size < P.MAX_PLAYERS) this.waiting.set(p.id,p);
+            return;
+          }
+        }
+        if (this.order.length >= P.MAX_PLAYERS) return;
         this.players.set(m.id, p); this.order.push(m.id);
         this.applyRoster(); this.save();
-      } else if (p.name !== m.name) { p.name = m.name; this.applyRoster(); }
+      } else if (!this.typing && p.name !== m.name) { p.name = m.name; this.applyRoster(); }
       p.seen = now; this.sendT = Math.min(this.sendT, performance.now() / 1000 - 0.8);
+    } else if (m.t === 6 && p && this.typing) {
+      if (this.sim.state !== 'race' || this.sim.timeLeft <= 0 || m.round !== this.round) return;
+      if (m.seq <= p.seq || m.best < p.best || m.raw > this.typing.duration * 30) return;
+      const sp = this.simP(p.id);
+      p.seen = now; p.seq = m.seq;
+      sp.localSteps = p.raw = p.score = m.raw;
+      sp.streak = p.streak = m.streak;
+      sp.best = p.best = m.best;
+      this.progressDirty = true;
     } else if (m.t === 5 && p && this.math) {
       const q = p.quiz, stamp = Date.now();
       const open = this.sim.state === 'race' || (this.sim.state === 'finish' && this.sim.stateTime < 0.45);
@@ -175,8 +215,8 @@ export class Room {
         if (q.stars > sp.stars) { sp.stars = q.stars; sp.starTime = 1.8; }
       }
       sp.streak = q.streak;
-      this.mathDirty = true;
-    } else if (m.t === 2 && p && !this.math) { // STEPS(이번 판 누적값)
+      this.progressDirty = true;
+    } else if (m.t === 2 && p && !this.math && !this.typing) { // STEPS(이번 판 누적값)
       p.seen = now;
       const st = this.sim.state;
       const open = st === 'race' || (st === 'finish' && this.sim.stateTime < 1.5);
@@ -188,10 +228,42 @@ export class Room {
       p.raw += d; p.last = now;
       const sp = this.simP(m.id);
       if (sp) sp.localSteps = this.sim.teamMode ? p.raw : sp.localSteps + d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
-    } else if (m.t === 4 && p && !this.math) { // USE: 폰의 아이템 버튼
+    } else if (m.t === 4 && p && !this.math && !this.typing) { // USE: 폰의 아이템 버튼
       p.seen = now;
       if (!this.sim.teamMode && m.round === this.round) this.items?.use(m.id, m.item);
-    } else if (m.t === 3 && p) p.seen = -Infinity; // BYE: 명단은 유지(다시 들어오면 이어서)
+    } else if (m.t === 3) {
+      if (!p) return this.waiting.delete(m.id);
+      p.seen = -Infinity; // BYE: 출발 뒤에는 명단 유지
+      if (this.typing && this.sim.state === 'intro') this.remove(p.id);
+    }
+  }
+
+  resetTyping() {
+    const lobby = this.sim.state === 'intro';
+    if (lobby) {
+      this.round = (this.round + 1) & 255; // 이전 판의 지연된 상태도 구분
+      this.typing.seed = 0;
+      this.order = this.order.filter(id => {
+        if (this.present(id)) return true;
+        this.players.delete(id);
+        return false;
+      });
+      // 바로 재대결해도 다음 HELLO를 기다리지 않고 대기자를 합류시킨다.
+      const now = performance.now();
+      for (const p of this.waiting.values()) {
+        if (this.order.length >= P.MAX_PLAYERS) break;
+        if (now - p.seen >= 15000) continue;
+        this.players.set(p.id,p); this.order.push(p.id);
+      }
+      this.waiting.clear();
+    } else {
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+      this.typing.seed = seed === this.lastSeed ? seed % 0xffffffff + 1 : seed;
+      this.lastSeed = this.typing.seed;
+    }
+    for (const p of this.players.values()) p.seq = p.streak = p.best = 0;
+    for (const sp of this.sim.players) sp.localSteps = sp.streak = sp.best = 0;
+    if (lobby) this.applyRoster();
   }
 
   /** 매 프레임 */
@@ -209,11 +281,12 @@ export class Room {
       if (this.math && (sim.state === 'intro' || sim.state === 'countdown')) {
         for (const p of this.players.values()) p.quiz = startQuiz(p.id);
       }
-      this.sendT = 0; this.save();
+      if (this.typing && (sim.state === 'intro' || sim.state === 'countdown')) this.resetTyping();
+      this.sendT = -Infinity; this.save();
     }
     // 동시 제출은 한 번에 묶어 보낸다. 유실된 경우에도 1초마다 같은 진행 상태를 복구한다.
-    if (now - this.sendT >= (this.mathDirty ? 0.15 : 1)) {
-      if (this.mathDirty) { this.save(); this.mathDirty = false; this.saveT = now; }
+    if (now - this.sendT >= (this.progressDirty ? 0.15 : 1)) {
+      if (this.progressDirty) { this.save(); this.progressDirty = false; this.saveT = now; }
       this.sendT = now; this.broadcast(); this.sendItems();
     }
     else if (this.items && this.items.version !== this.itemV && now - this.itemT >= 0.15) this.sendItems();
@@ -223,14 +296,14 @@ export class Room {
   sendItems() {
     const it = this.items; if (!it) return;
     this.itemV = it.version; this.itemT = performance.now() / 1000;
-    if (this.math) return;
+    if (this.math || this.typing) return;
     const list = this.sim.players.map((sp) => ({ id: sp.id, item: it.held(sp.id), flags: it.flags(sp.id) }));
     this.link.publish(P.topicDown(this.code), P.items(this.round, it.on, list, this.tag));
   }
   /** 산타 등장·공격 결과 같은 순간 소식 */
   sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids, this.tag)); }
   setItems(on) {
-    if (this.sim.teamMode || this.math) return;
+    if (this.sim.teamMode || this.math || this.typing) return;
     this.soloItems = on; this.items?.setOn(on); this.save();
   }
   broadcast() {
@@ -241,11 +314,14 @@ export class Room {
       if (this.math) {
         const q = this.players.get(sp.id).quiz;
         Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, stars:sp.stars, review:q.review, wait:q.until-stamp });
+      } else if (this.typing) {
+        const { raw, seq, streak, best } = this.players.get(sp.id);
+        Object.assign(entry,{ rank:sp.rank, raw, seq, streak, best });
       }
       return entry;
     });
     const tleft = sim.state === 'race' ? sim.timeLeft : sim.state === 'countdown' ? 4 - sim.stateTime : sim.state === 'finish' ? 0 : sim.duration;
-    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list, this.math, sim.duration));
+    this.link.publish(P.topicDown(this.code), P.state(this.round, STATES[sim.state], tleft, this.teams, this.tag, list, this.math, sim.duration, this.typing, this.choosing && !this.typing));
     const now = performance.now();
     if (this.name && now - this.nameT >= 2800) {
       this.nameT = now;
