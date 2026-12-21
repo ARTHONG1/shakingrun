@@ -54,11 +54,11 @@
   #teamGrid [aria-pressed=true]::before { content: '✓'; }
   #bJoin:disabled { color: #cbdaf0; background: #3a5073; box-shadow: 0 5px #233756; cursor: default; }
   .tip { font-size: 13px; line-height: 1.6; color: #dce9ff; margin: 2px 0 0; }
-  #teacher { align-self: center; color: #fff; background: #14294bde; padding: 12px 16px; font-size: 13px; border-radius: 99px; text-decoration: none; }
   #dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #ffc34d; }
   #dot.ok { background: #4ee08a; }
   #net { display: flex; gap: 8px; align-items: center; font-size: 14px; text-align: left; color: #dce9ff; }
   #bLeave { flex: none; margin-left: auto; font-size: 13px; border: 1px solid #dce9ff70; background: #ffffff12; padding: 12px; box-shadow: none; }
+  #bLeave.finished { background: #ffd36b; color: #14294b; border-color: #fff1b2; }
   #player { display: flex; align-items: center; justify-content: center; gap: 10px; border-top: 1px solid #ffffff2e; padding-top: 14px; }
   #me { font-size: 22px; font-weight: 900; }
   #team { color: #101222; padding: 4px 12px; border-radius: 99px; font-weight: 800; flex: none; }
@@ -118,8 +118,8 @@
     <div class="eyebrow">✦　CHRISTMAS SNOW RACE　✦</div>
     <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
     <form class="glass" autocomplete="off">
-      <label for="iRoom">방 번호 <small>· 선생님 화면의 숫자 4자리</small>
-        <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="방 번호 4자리" enterkeyhint="next" />
+      <label for="iRoom">초대 코드 <small>· 선생님 화면의 숫자 4자리</small>
+        <input id="iRoom" inputmode="numeric" maxlength="4" placeholder="초대 코드 4자리" enterkeyhint="next" />
       </label>
       <label for="iName">별명 또는 번호 <small>· 실명은 쓰지 마세요</small>
         <input id="iName" maxlength="8" placeholder="별명 또는 번호" enterkeyhint="go" />
@@ -131,9 +131,8 @@
       </div>
       <div class="warn" id="jWarn" role="alert"></div>
       <button id="bJoin" type="submit">입장하기</button>
-      <p class="tip" id="joinHint">방 번호를 입력하면 경기 방식을 알려 드려요.</p>
+      <p class="tip" id="joinHint">같은 기기에서는 초대 코드만 입력해도 이어서 달릴 수 있어요.</p>
     </form>
-    <a id="teacher" href="./?teacher=1">선생님 화면으로 →</a>
   </section>
   <section id="vPlay" class="glass">
     <div id="net"><span id="dot"></span><span id="netT" role="status">연결 준비</span><button id="bLeave">방 바꾸기</button></div>

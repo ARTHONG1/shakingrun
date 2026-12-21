@@ -24,21 +24,22 @@ function qrTag(room) {
   const k = q.get('k');
   return /^\d{1,5}$/.test(k) && validTag(+k) ? +k : null;
 }
-let me = null; // {room,id,name,round,raw,tag,teams,team,at}
-if (q.get('join') === '1') {
-  store(KEY, null); store('sr_name', null);
-  q.delete('join'); updateUrl(); // 한 번만 적용: 입장 뒤 새로고침은 같은 선수로
-} else {
-  try { me = JSON.parse(read(KEY)); } catch {}
-  if (me) {
-    const tag = qrTag(me.room);
-    if (!/^\d{4}$/.test(me.room) || !me.name || !me.id || !(Date.now() - me.at < 3 * 3600e3)
-      || (q.has('r') && q.get('r') !== me.room) || tag === null
-      || (me.tag !== -1 && !validTag(me.tag)) || (validTag(tag) && validTag(me.tag) && tag !== me.tag)) me = null;
-    else if (validTag(tag)) me.tag = tag;
-  }
+// 같은 기기에서 마지막으로 참가한 선수만 보관한다. 방 번호만으로 점수를 복원하지 않는다.
+function recent(player) {
+  return player && /^\d{4}$/.test(player.room) && validTag(player.tag) && player.name && player.id
+    && Date.now() - player.at < 3 * 3600e3;
 }
-function save() { me.at = Date.now(); store(KEY, JSON.stringify(me)); }
+let me = null, saved = null;
+try { saved = JSON.parse(read(KEY)); } catch {}
+if (!recent(saved)) { saved = null; store(KEY, null); }
+function pausePlayer() {
+  if (saved) { saved.paused = true; store(KEY, JSON.stringify(saved)); }
+}
+if (q.get('join') === '1') {
+  pausePlayer(); store('sr_name', null);
+  q.delete('join'); updateUrl();
+}
+function save() { me.at = Date.now(); saved = me; store(KEY, JSON.stringify(me)); }
 let link = null, timer, st = 0, tleft = 0, duration = 0, listed = false, full = false, roomName = '';
 let startedAt, openedAt, seenAt, unlistedAt, sentRaw, sentAt, helloAt;
 let preferred = read('sr_broker');
@@ -64,7 +65,7 @@ function setMode(config) {
   $('vPlay').classList.remove('finding');
   $('joinHint').textContent = math ? '정답을 맞히면 가속! 3연속 정답마다 황금별 보너스!'
     : math === null ? '휴대폰을 두 손으로 꼭 잡고\n제자리에서 가볍게 흔들어요.'
-    : '방 번호를 입력하면 경기 방식을 알려 드려요.';
+    : '같은 기기에서는 초대 코드만 입력해도 이어서 달릴 수 있어요.';
 }
 function discover() {
   if (me) return;
@@ -121,11 +122,16 @@ function showTeams(m) {
   }
   netText();
 }
-$('iRoom').oninput = discover;
+$('iRoom').oninput = () => {
+  if (q.has('r') && $('iRoom').value.trim() !== q.get('r')) {
+    q.delete('r'); q.delete('k'); updateUrl();
+  }
+  discover();
+};
 $('iName').oninput = () => { if (lobby) lobby.pending = ''; $('jWarn').textContent = ''; };
-$('iRoom').value = q.get('r') || me?.room || '';
-$('iName').value = me?.name || '';
-if (!me && q.get('r')) $('iName').focus();
+$('iRoom').value = q.get('r') ?? (saved && !saved.paused ? saved.room : '');
+$('iName').value = '';
+if (q.get('r') && saved?.room !== q.get('r')) $('iName').focus();
 $('bJoin').onclick = (e) => {
   e?.preventDefault();
   if (me) return;
@@ -147,8 +153,9 @@ $('bJoin').onclick = (e) => {
 
 function join(name) {
   const { room, tag, teams, team } = lobby;
-  if (room !== q.get('r')) { q.set('r', room); q.delete('k'); updateUrl(); }
+  q.set('r', room); q.set('k', tag); updateUrl();
   me = lobby.returning || { room, id: crypto.getRandomValues(new Uint32Array(1))[0] || 1, round: -1, raw: 0 };
+  delete me.paused;
   Object.assign(me, { name, tag, teams, team: teams === 1 ? 0 : team });
   save(); start();
 }
@@ -192,9 +199,11 @@ function leave(reason = '') {
   if (!me) return;
   disconnect(!reason);
   clearPlay();
-  me = null; store(KEY, null); store('sr_name', null);
+  if (reason) { saved = null; store(KEY, null); }
+  else pausePlayer();
+  me = null; store('sr_name', null);
   q.delete('r'); q.delete('k'); updateUrl();
-  $('iRoom').value = ''; discover();
+  $('iRoom').value = $('iName').value = ''; discover();
   $('jWarn').textContent = reason;
   $('iRoom').focus();
 }
@@ -254,11 +263,17 @@ function recv(b) {
   if (m.st > 3 || m.teams < 1 || m.teams > TEAM_NAMES.length || m.list.length > P.MAX_PLAYERS) return;
   // 수동 입장은 첫 STATE로 교사 고정. 시간이 지나거나 중계 서버를 바꿔도 다른 교사로 넘어가지 않는다.
   if (session.tag === -1) { session.tag = m.tag; if (me) save(); }
-  const mine = me && m.list.find((p) => p.id === me.id);
+  // QR·코드·새로고침 모두 첫 방송의 방 식별자와 명단을 확인한 뒤에만 이어서 입장한다.
+  const returning = lobby && recent(saved) && saved.room === lobby.room && saved.tag === m.tag;
+  const id = returning ? saved.id : me?.id;
+  const mine = id && m.list.find(p => p.id === id);
   if (me && math && (!m.math || quiz.stale(m, mine))) return;
   setMode(m.math ?? null);
   seenAt = performance.now();
-  if (lobby) {
+  if (returning && mine) {
+    Object.assign(lobby, { returning: saved, teams: m.teams, team: mine.team });
+    join(saved.name);
+  } else if (lobby) {
     const name = lobby.pending;
     lobby.pending = '';
     full = m.list.length >= P.MAX_PLAYERS;
@@ -286,6 +301,8 @@ function recv(b) {
   }
   duration = m.duration;
   st = m.st; tleft = m.tleft;
+  $('bLeave').textContent = st === 3 ? '처음 화면으로' : '방 바꾸기';
+  $('bLeave').classList.toggle('finished', st === 3);
   if (listed && !mine) helloAt = -Infinity;
   listed = !!mine; full = !listed && m.list.length >= P.MAX_PLAYERS;
   if (mine) {
@@ -493,5 +510,4 @@ addEventListener('pagehide', () => disconnect(!!me));
 addEventListener('pageshow', () => { if (!link) me ? start() : discover(); });
 window.__s = { get me() { return me; }, get link() { return link; }, hit, get item() { return myItem; }, use: () => $('bItem').onclick() };
 
-if (me) start(); // 새로고침: 같은 선수로 재입장하되 첫 STATE 전에는 센서를 켜지 않는다.
-else discover();
+discover();

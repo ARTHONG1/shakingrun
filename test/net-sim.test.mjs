@@ -52,7 +52,7 @@ function classroom(t) {
   }
   el('mathChoices').children = [0,1,2,3].map(i => el('answer'+i));
   Object.assign(globalThis, {
-    WebSocket: Socket, window: {}, addEventListener:noop, document:{ body:el('body'), getElementById:el, addEventListener:noop },
+    WebSocket: Socket, window: {}, addEventListener:noop, removeEventListener:noop, document:{ body:el('body'), getElementById:el, addEventListener:noop },
     location:new URL('https://classroom.invalid/'), localStorage:{ getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k) },
   });
   const sim = new RaceSim(new Track(), () => 0, [], 1);
@@ -281,6 +281,45 @@ test('수학 휴대폰: 첫 답안 유실 후 자동 재전송, 중복 차단, �
   assert.equal(el('mathStars').textContent,'★ 0');
   sim.startCountdown(); advance(5500); check(); assert.equal(p.quiz.seq,0);
   phone.link.stop(); teacher.link.stop();
+});
+
+test('방 바꾸기·초대 코드·QR 복귀: 정원 40명에서도 동일 선수, 미전송분만 반영, 새 판은 0점', async t => {
+  const { teacher, sim, el, advance } = classroom(t);
+  await import('../src/student.js?rejoin');
+  el('iRoom').value = '1234'; el('iName').value = '눈꽃'; el('bJoin').onclick(); advance(3000);
+  const phone = window.__s, id = phone.me.id;
+  for (let i = 1; i < P.MAX_PLAYERS; i++) teacher.recv(P.hello(i,0,'친구'+i,17));
+  sim.startCountdown(); advance(6000);
+  phone.hit(); advance(1200); phone.hit(); el('bLeave').onclick(); advance(250);
+  assert.equal(teacher.players.get(id).raw,1);
+  assert.equal(phone.me,null); assert.equal(el('iRoom').value,''); assert.equal(el('iName').value,'');
+  el('iRoom').value = '1234'; el('iRoom').oninput(); advance(2500);
+  assert.equal(phone.me.id,id); assert.equal(phone.me.raw,2); assert.equal(teacher.players.get(id).raw,2);
+  assert.equal(teacher.order.length,40); assert.ok(teacher.present(id));
+  phone.link.stop(); location.search = '?join=1';
+  await import('../src/student.js?cleanJoin');
+  assert.equal(window.__s.me,null); assert.equal(el('iRoom').value,'');
+  el('iRoom').value = '1234'; el('iRoom').oninput(); advance(2500);
+  assert.equal(window.__s.me.id,id); assert.equal(window.__s.me.raw,2);
+  el('bLeave').onclick(); sim.reset(); advance(500); sim.startCountdown(); advance(5500);
+  location.search = '?r=1234&k=17'; await import('../src/student.js?qrResume'); advance(2500);
+  assert.equal(window.__s.me.id,id); assert.equal(window.__s.me.raw,0); assert.equal(teacher.players.get(id).raw,0);
+  teacher.remove(id); advance(1000);
+  assert.equal(window.__s.me,null); assert.ok(!localStorage.getItem('sr_me'));
+  teacher.link.stop();
+});
+
+test('같은 코드라도 다른 방 식별자·만료된 기록·명단에서 빠진 선수는 복귀하지 않음', async t => {
+  const { teacher, advance, el } = classroom(t);
+  teacher.recv(P.hello(88,0,'눈꽃',17));
+  for (const patch of [{tag:18},{at:Date.now()-10800000},{id:99}]) {
+    const saved = {room:'1234',tag:17,id:88,at:Date.now(),name:'눈꽃',raw:11,round:1,...patch};
+    localStorage.setItem('sr_me',JSON.stringify(saved)); location.search = '?r=1234&k=17';
+    await import('../src/student.js?invalid='+Object.keys(patch)[0]); advance(3000);
+    assert.equal(window.__s.me,null); assert.equal(el('iName').value,''); assert.deepEqual(teacher.order,[88]);
+    window.__s.link.stop();
+  }
+  teacher.link.stop();
 });
 
 test('30명 입장, 충돌, 점수 유실·중복·위조, 학생 및 교사 복구', async t => {

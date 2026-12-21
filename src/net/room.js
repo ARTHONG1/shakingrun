@@ -114,6 +114,7 @@ export class Room {
     try { localStorage.removeItem(KEY); } catch {}
     const url = new URL(location.href);
     url.searchParams.delete('room');
+    url.searchParams.set('teacher', '1');
     history.replaceState(replace ? { changeRoom: this.name } : null, '', url);
     setTimeout(() => { this.link.stop(); location.reload(); }, 300);
   }

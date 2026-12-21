@@ -9,6 +9,7 @@
   // 폰의 기본 진입점에서는 무거운 3D 장면을 만들지 않는다.
   const paramsHome = new URLSearchParams(location.search);
   if (matchMedia('(pointer: coarse) and (max-width: 700px)').matches && !['teacher','demo','room'].some(k => paramsHome.has(k))) {
+    document.documentElement.hidden = true;
     location.replace('s.html?join=1');
   }
 </script>
@@ -170,8 +171,23 @@
   .chip .x { cursor: pointer; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.25); font-size: 12px; opacity: .6; }
   .chip .x:hover { opacity: 1; }
   #lbHint { font-size: 12px; opacity: .7; margin-top: 10px; }
-  #roomBadge { position: absolute; left: 18px; bottom: 22px; padding: 6px 12px; font-size: 14px; font-weight: 800; opacity: 0; transition: opacity .4s; }
-  #roomBadge.show { opacity: .9; }
+  #roomBadge { position: absolute; left: 18px; bottom: 82px; padding: 8px; color: white; font: inherit;
+    background: #0c1b3cef; pointer-events: auto; cursor: zoom-in; display: none; }
+  #roomBadge.show { display: grid; gap: 5px; justify-items: center; }
+  #raceQr { display: block; width: clamp(102px, 19vh, 164px); border-radius: 9px; image-rendering: pixelated; }
+  #roomBadge span { font-size: 13px; font-weight: 750; color: #dceaff; }
+  #raceCode { display: block; font-size: 26px; line-height: 1.1; letter-spacing: .09em; color: var(--gold); }
+  #roomBadge[aria-pressed=true] { z-index: 5; cursor: zoom-out; }
+  #roomBadge[aria-pressed=true] canvas { width: min(45vw, 55vh, 410px); }
+  #bottom #btnHome { background: var(--gold); color: #182946; font-weight: 850; }
+  #bottom #btnHome:hover { background: #ffeaac; }
+  @media(min-width:1250px) { #roomBadge { bottom: 18px; } }
+  @media(max-height:620px) {
+    #roomBadge.show { left: 10px; grid-template-columns: auto auto; align-items: center; }
+    #raceQr { width: 102px; }
+    #hud:has(#roomBadge.show) #left { max-height: calc(100vh - 230px); overflow: hidden; }
+  }
+  @media(max-width:580px) { #roomBadge.show { bottom: 122px; left: 8px; } #raceQr { width: 102px; } }
   #hud[data-state="intro"] #left, #hud[data-state="intro"] #right { opacity: 0; }
   @keyframes popin { from { transform: scale(.6); opacity: 0; } }
 
@@ -211,7 +227,7 @@
   #bottom { width:max-content; max-width:98vw; white-space:nowrap; }
   #bottom:has(details[open]) { z-index:4; }
   @media(max-width:1380px) { #bottom kbd, #stats {display:none} #bottom {gap:5px} #bottom button {padding:8px} }
-  @media(max-width:950px) { #shots {overflow-x:auto; max-width:calc(98vw - 345px)} #roomBadge.show {bottom:80px} }
+  @media(max-width:950px) { #shots {overflow-x:auto; max-width:calc(98vw - 345px)} }
   @media(max-width:580px) { #bottom {flex-wrap:wrap; justify-content:center} #shots {order:5; max-width:90vw} .sep {display:none} #bottom #mixPanel .glass {position:fixed; left:50%; transform:translateX(-50%)} }
 </style>
 </head>
@@ -251,6 +267,7 @@
   <div id="shotLabel" class="glass"></div>
   <div id="bottom" class="glass">
     <button id="btnStart">▶ 출발 <kbd>Space</kbd></button>
+    <button id="btnHome" hidden title="방을 종료하고 모두 처음 화면으로 돌아갑니다">처음 화면으로</button>
     <button id="btnReset">↺ 다시 <kbd>R</kbd></button>
     <span class="sep"></span>
     <div id="shots">
@@ -271,7 +288,10 @@
   <div id="itemFeed"></div>
   <div id="itemLegend" class="glass"></div>
   <div id="stats"></div>
-  <div id="roomBadge" class="glass"></div>
+  <button id="roomBadge" class="glass" aria-pressed="false" title="재입장 QR 확대·축소">
+    <canvas id="raceQr" aria-label="학생 재입장 QR 코드"></canvas>
+    <span>재입장 코드<strong id="raceCode"></strong></span>
+  </button>
   <div id="lobby" class="glass" hidden>
     <section id="modePicker" hidden aria-labelledby="modeTitle">
       <h2 id="modeTitle">어떻게 달릴까요?</h2>

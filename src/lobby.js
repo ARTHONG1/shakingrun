@@ -20,7 +20,11 @@ export class Lobby {
     this.room = room;
     $('lbCode').textContent = room.code;
     $('lbName').textContent = room.name ? room.name + ' · ' : '';
-    this.badge.textContent = [room.name, '방 ' + room.code].filter(Boolean).join(' · ');
+    $('raceCode').textContent = room.code;
+    this.badge.onclick = () => this.badge.setAttribute('aria-pressed', String(this.badge.getAttribute('aria-pressed') !== 'true'));
+    $('btnHome').onclick = () => {
+      if (this.sim.state === 'finish' && !room.closing) room.newRoom();
+    };
     const url = room.studentUrl;
     const copy = $('lbUrl');
     copy.textContent = '초대 링크 복사';
@@ -30,6 +34,7 @@ export class Lobby {
       setTimeout(() => { copy.textContent = '초대 링크 복사'; }, 1800);
     };
     drawQR($('lbQr'), url, 6);
+    drawQR($('raceQr'), url, 6);
     // 초대 전까지는 초안만 바꾸고, 수학 설정은 별도로 유지한다.
     let duration = room.math ? DEFAULT_TIME : this.sim.duration;
     const times = $('shakeTimes');
@@ -138,7 +143,13 @@ export class Lobby {
     const intro = this.sim.state === 'intro';
     this.el.classList.toggle('away', !intro);
     this.el.toggleAttribute('inert', !intro); // 숨은 자료실·초대 버튼으로 키보드 초점이 가지 않도록 한다.
-    this.badge.classList.toggle('show', !intro);
+    if (this.state !== this.sim.state) {
+      this.state = this.sim.state;
+      this.badge.classList.toggle('show', this.state === 'race');
+      this.badge.setAttribute('aria-pressed', 'false');
+      $('btnHome').hidden = this.state !== 'finish';
+      $('btnStart').hidden = this.state === 'finish';
+    }
     if (this.t < 1 || !this.room) return;
     this.t = 0;
     for (const c of this.list.children) c.classList.toggle('off', !this.room.present(+c.dataset.id));

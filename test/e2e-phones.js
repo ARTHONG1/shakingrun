@@ -205,6 +205,55 @@ async (page) => {
     await press(t.locator('#btnStart'));
     await t.waitForFunction(() => window.__game.sim.state === 'race', null, { timeout: 10000 });
     if (!await t.locator('#lobby').evaluate(el => el.inert)) throw Error('대기실 숨김 오류');
+    const local = BASE.startsWith('http://localhost:');
+    const prefix = `.playwright-cli/rejoin-${mathRace?'math':'shake'}-${teamRace?'team':'solo'}`;
+    const capture = async (name, phone = false) => {
+      if (!local) return;
+      await t.screenshot({path:prefix+'-'+name+'.jpg',quality:94,style:'#e2eCap{display:none!important}'});
+      if (phone) await ps[0].screenshot({path:prefix+'-'+name+'-phone.jpg',quality:90});
+    };
+    await t.locator('#raceQr').waitFor({timeout:3000});
+    if (!await t.evaluate(code => {
+      const el = id => document.getElementById(id), rect = id => el(id).getBoundingClientRect();
+      const qr = rect('raceQr'), badge = rect('roomBadge');
+      return el('raceCode').textContent === code && el('raceQr').toDataURL() === el('lbQr').toDataURL()
+        && qr.width >= 120 && qr.left < 55 && qr.top > innerHeight/2 && badge.bottom < rect('bottom').top
+        && rect('left').bottom < badge.top && el('btnHome').hidden;
+    },code)) throw Error('경기 QR·코드 위치 또는 내용 오류');
+    await capture('race');
+    await t.locator('#roomBadge').evaluate(b => b.click());
+    if (await t.locator('#raceQr').evaluate(c => c.clientWidth) < 300) throw Error('재입장 QR 확대 안 됨');
+    await t.locator('#roomBadge').evaluate(b => b.click());
+    const cleanEntry = async p => {
+      await p.locator('#vJoin.on').waitFor({timeout:8000});
+      if (!await p.evaluate(() => !window.__s.me && !document.querySelector('#iRoom').value && !document.querySelector('#iName').value
+        && !document.querySelector('#teacher,#piBrand,#resources,a[href*="teacher"]') && !/연구회|애플파이|EDUPLAY/.test(document.body.textContent)
+        && document.querySelector('#teamPick').hidden && !new URLSearchParams(location.search).has('r'))) throw Error('학생 전용 초기 화면 오류');
+    };
+    const rejoin = async (p, qr) => {
+      const before = await p.evaluate(() => window.__s.me);
+      await press(p.locator('#bLeave')); await cleanEntry(p);
+      if (qr) { await p.goto(studentUrl); await p.__fit(); }
+      else await p.locator('#iRoom').fill(code);
+      await p.waitForFunction(prev => {
+        const me = window.__s?.me;
+        return me && ['id','team','raw','name','round'].every(k => me[k] === prev[k]) && document.querySelector('#dot.ok');
+      },before,{timeout:15000});
+      if (!mathRace) await enableShake(p);
+      if (!await t.evaluate(id => window.__game.room.order.length === 3 && window.__game.room.players.has(id),before.id)) throw Error('재입장 중복 등록');
+    };
+    const finishHome = async () => {
+      await t.locator('#btnHome:visible').waitFor({timeout:4000});
+      if (await t.locator('#roomBadge').isVisible() || !await t.locator('#btnReset').isVisible()) throw Error('결과 화면 버튼 오류');
+      await ps[2].locator('#bLeave').filter({hasText:'처음 화면으로'}).waitFor({timeout:5000});
+      await press(ps[2].locator('#bLeave')); await cleanEntry(ps[2]);
+      await press(t.locator('#btnHome'));
+      await Promise.all(ps.slice(0,2).map(cleanEntry));
+      await t.locator('#createRoom:enabled').waitFor({timeout:15000});
+      if (await t.evaluate(() => !!localStorage.getItem('sr_teacher') || !!window.__game.room) || errors.length) throw Error('교사 방 종료 오류 '+errors);
+      await capture('home',true);
+      await cap('교사는 방 만들기, 학생은 초대 코드 화면으로 복귀',1);
+    };
     if (mathRace) {
       const ready = async p => p.locator('#mathChoices button:enabled').first().waitFor({timeout:12000});
       const solve = async (p,wrong=false) => {
@@ -219,12 +268,6 @@ async (page) => {
         return prompt;
       };
       await Promise.all(ps.map(ready));
-      const capture = async (name, phone = false) => {
-        if (!BASE.startsWith('http://localhost:')) return;
-        const base = `.playwright-cli/math-${teamRace?'team':'solo'}-${name}`;
-        await t.screenshot({path:base+'.jpg',quality:90,style:'#e2eCap{display:none!important}'});
-        if (phone) await ps[0].screenshot({path:base+'-phone.jpg',quality:90});
-      };
       await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.dist>3 && p.pose==='run' && p.speed>0 && !p.localSteps),null,{timeout:8000});
       await cap('첫 문제를 푸는 동안 모두 0점으로 달리기',1);
       await capture('pace');
@@ -245,6 +288,10 @@ async (page) => {
       await t.waitForFunction(()=>window.__game.sim.players[0].localSteps===4);
       await ready(ps[0]);
       const next = await ps[0].locator('#mathPrompt').textContent();
+      await Promise.all([rejoin(ps[0],teamRace),rejoin(ps[2],!teamRace)]);
+      await ready(ps[0]);
+      if (await ps[0].locator('#mathPrompt').textContent()!==next) throw Error('복귀 시 문제 변경');
+      await cap('QR·초대 코드로 돌아와 같은 팀과 문제 유지',1);
       await ps[0].reload(); await ps[0].__fit(); await ready(ps[0]);
       if (await ps[0].locator('#mathPrompt').textContent()!==next) throw Error('폰 재접속 문제 변경');
       await t.reload(); await t.__fit();
@@ -266,8 +313,10 @@ async (page) => {
       await ps[0].locator('#mathFeedback').filter({hasText:'5개 정답 + 황금별 1개 = 6점'}).waitFor({timeout:5000});
       await capture('finish',true);
       await cap('오답 복습·황금별·양쪽 재접속·결과 발표 '+(teamRace?'팀 합계 7/1':'개인 6/1/1'),1);
-      await t.keyboard.press('r');
-      await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.streak && !p.stars));
+      if (teamRace) {
+        await t.keyboard.press('r');
+        await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.streak && !p.stars));
+      } else await finishHome();
       return '통과 (수학 '+(teamRace?'팀전':'개인전')+')\n'+log.join('\n');
     }
     await Promise.all(ps.map((p) => p.getByText(/흔들어!/).waitFor({ timeout: 10000 })));
@@ -300,11 +349,11 @@ async (page) => {
 
     // 5) 경기 중 폰 새로고침 → 같은 선수로 자동 재입장, 횟수 유지
     await cap('갤럭시 새로고침 → 자동 재입장');
-    await ps[1].reload(); await ps[1].__fit();
+    await Promise.all([rejoin(ps[0],false),rejoin(ps[2],true),ps[1].reload().then(()=>ps[1].__fit())]);
     await ps[1].waitForFunction(() => window.__s?.me?.raw === 16 && /연결됨/.test(document.getElementById('netT').textContent), null, { timeout: 20000 });
     await enableShake(ps[1]);
     await ps[1].waitForFunction(()=>parseFloat(document.querySelector('#bar i').style.transform.slice(7)) < .93,null,{timeout:5000});
-    await cap('갤럭시 다시 연결 · 16번 유지', 1); await wait(1000);
+    await cap('코드·새로고침·QR 재입장 · 24/16/8회 유지', 1); await wait(1000);
 
     if (teamRace) {
       await t.reload(); await t.__fit();
@@ -316,6 +365,7 @@ async (page) => {
       const scores = await t.locator('#podium .squad-row b').allTextContents();
       if (scores.join() !== '36회,16회' || errors.length) throw Error('팀 최종 결과 '+scores+' '+errors);
       await cap('팀전 · 3팀 36회 / 1팀 16회 · 교사와 학생 복구 확인',1);
+      await capture('finish',true);
       await t.keyboard.press('r');
       await t.waitForFunction(() => window.__game.sim.squads.length === 2 && window.__game.sim.squads.every(q => q.localSteps === 0));
       if (!await t.evaluate(d=>window.__game.sim.duration===d && window.__game.sim.timeLeft===d,shakeTime)) throw Error('재경기 시간 복구 오류');
@@ -358,7 +408,8 @@ async (page) => {
     if (!ends.every((x) => /경기 끝/.test(x))) throw Error('폰 종료 표시 이상');
     await cap('결과 발표 ' + final.map((x) => `${x[0]} ${x[1]}`).join(' > '), 1);
     if (errors.length) throw Error('페이지 오류');
-    await wait(5000); // 결과 화면을 잠시 보여준다
+    await capture('finish',true);
+    await finishHome();
     return '통과\n' + log.join('\n');
   } catch (e) {
     await cap('실패: ' + e.message).catch(() => {});
