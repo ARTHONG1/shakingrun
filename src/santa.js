@@ -4,7 +4,6 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ITEMS, FX, RES, RELEASE, LAND, FLY, SLEIGH, COOKIE, SNOWBALL, BLIZZARD, SHIELD, STAR } from './items.js';
 import { mulberry32 } from './noise.js';
 
-const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const GIFT_COLORS = ['#e8304a', '#2fb36a', '#3d8bff', '#ffd23f', '#b06cff', '#ff8a2a', '#ffffff'].map((c) => new THREE.Color(c));
 
 /** 색이 있는 반짝이 파티클(더하기 혼합) */
@@ -27,8 +26,9 @@ class Sparks {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           float age = aInfo.x;
           vA = age <= 0.0 ? 0.0 : (1.0 - age) * smoothstep(0.0, 0.06, age);
+          vA *= smoothstep(1.0, 5.0, -mv.z);
           vC = aColor;
-          gl_PointSize = aInfo.y * (1.0 - age * 0.5) * uScale / -mv.z;
+          gl_PointSize = min(96.0, aInfo.y * (1.0 - age * 0.5) * uScale / max(1.0, -mv.z));
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -246,7 +246,7 @@ export class ItemFX {
     // 선물 상자: 낙하 중인 선물과 보유 중인 선물을 연속으로 채울 공간
     const { box, ribbon } = giftGeos();
     const mk = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(m); return m; };
-    this.box = mk(box, std('#ffffff', 0.35, { roughness: 0.4 }), max * 2);
+    this.box = mk(box, std('#ffffff', 0.055, { roughness: 0.4 }), max * 2);
     this.ribbon = mk(ribbon, std('#ffd36b', 0.6, { metalness: 0.6, roughness: 0.3 }), max * 2);
     const w = new THREE.Color(1, 1, 1);
     for (let i = 0; i < max * 2; i++) this.box.setColorAt(i, w);
@@ -289,18 +289,22 @@ export class ItemFX {
     // 눈덩이
     this.balls = mk(new THREE.IcosahedronGeometry(0.3, 2), std('#f4f8ff', 0.5, { roughness: 0.8 }), 16);
     this.shots = []; // {from,to,t,dur,res,item}
-    this.falls = []; // {id,item,t,from:Vector3}
+    this.falls = [];
     this.swirls = []; // {p,until,c}
     this.santaT = -1;
     this.base = new THREE.Vector3(); this.fwd = new THREE.Vector3(0, 0, 1); this.right = new THREE.Vector3(1, 0, 0);
-    this.sleighPos = new THREE.Vector3(); this.prevPos = new THREE.Vector3();
+    this.sleighPos = new THREE.Vector3();
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._r = new THREE.Vector3();
     this.batches = [this.box, this.ribbon, this.aura, this.shield, this.balls];
-    director.fx = { sleigh: this.sleighPos, down: 0 };
+    director.fx = this;
     this.hideAll();
   }
-  setScale(v) { this.sparks.mat.uniforms.uScale.value = v; }
+  setScale(v) {
+    // 선물을 따라갈 때는 썰매 잔광과 여러 상자의 불꽃이 렌즈 앞에서 겹친다.
+    const tracking = this.director.shot === 'gift' && this.falls.length > 0;
+    this.sparks.mat.uniforms.uScale.value = v * (tracking ? 0.26 : 1);
+  }
   hideAll() {
     for (const mesh of this.batches) mesh.count = 0;
   }
@@ -310,18 +314,21 @@ export class ItemFX {
   on(ev) {
     const c = (it) => new THREE.Color(ITEMS[it]?.c || '#ffffff');
     if (ev.type === 'santa') {
+      this.flightStart = this.items.pending?.T ?? this.sim.stateTime;
       this.santaT = 0; this.sleigh.visible = true; this.falls = [];
       this.director.pack(this.base, 8);
       this.onSanta?.();
-      this.director.special?.('santa', FLY + 0.6);
+      this.director.special('santa', FLY);
     } else if (ev.type === 'release') {
       this.sleigh.updateMatrixWorld();
       ev.gifts.forEach((g, k) => {
         const from = this.sleighPos.clone().add(this._v.set((this.rnd() - 0.5) * 3, -1 + this.rnd(), (this.rnd() - 0.5) * 3));
-        this.falls.push({ id: g.id, item: g.item, t: -k * 0.05, from, color: GIFT_COLORS[k % GIFT_COLORS.length], spin: this.rnd() * 6 });
+        this.falls.push({ id: g.id, item: g.item, delay: k * 0.012, progress: 0, position: from.clone(), from, color: GIFT_COLORS[k % GIFT_COLORS.length], spin: this.rnd() * 6 });
         this.sparks.burst(from.x, from.y, from.z, GIFT_COLORS[k % GIFT_COLORS.length], 6, 2, 0.6, 1);
       });
+      this.director.followGift(ev.gifts);
     } else if (ev.type === 'gift') {
+      this.director.followGift(ev.gifts, true);
       for (const g of ev.gifts) { const p = this.byId(g.id); if (p) this.popups.show(p, `${ITEMS[g.item].e} 선물!`, '#ffe9a8'); }
     } else if (ev.type === 'use') {
       const p = this.byId(ev.id); if (!p) return;
@@ -354,14 +361,14 @@ export class ItemFX {
     const { sim, items, sparks, _m, _q, _e, _v, _s, _c } = this;
     this.auraU.uTime.value = time;
     if (this.timers?.length) this.timers = this.timers.filter((x) => ((x.t -= dt) > 0 ? true : (x.fn(), false)));
-    if (sim.state !== 'race' && sim.state !== 'finish') {
+    if (sim.state !== 'race' || !items.on) {
       this.santaT = -1; this.sleigh.visible = false;
       this.falls.length = this.shots.length = this.swirls.length = 0;
     }
 
     // --- 산타 썰매 비행: 앞쪽 하늘에서 다가와 무리 위를 지나며 선물을 놓고 뒤로 사라진다
     if (this.santaT >= 0) {
-      this.santaT += dt;
+      this.santaT = sim.stateTime - this.flightStart;
       const u = this.santaT / FLY;
       if (u >= 1) { this.santaT = -1; this.sleigh.visible = false; }
       else {
@@ -371,7 +378,6 @@ export class ItemFX {
         if (this.base.lengthSq() === 0) this.base.copy(this._p);
         this.base.lerp(this._p, Math.min(1, dt * 3));
         const k = (u - RELEASE / FLY) * 2;
-        this.prevPos.copy(this.sleighPos);
         this.sleighPos.copy(this.base).addScaledVector(this.fwd, -k * 85).addScaledVector(this.right, k * 14 + Math.sin(u * 7) * 2.5);
         this.sleighPos.y = this.base.y + 10 + k * k * 30 + Math.sin(u * 11) * 0.6;
         this.sleigh.position.copy(this.sleighPos);
@@ -396,7 +402,6 @@ export class ItemFX {
         }
         _v.set(0, 1.55, 9.0).applyMatrix4(this.sleigh.matrixWorld);
         sparks.emit(_v.x, _v.y, _v.z, 0, 0, 0, _c.set('#ff4040'), 0.9, 0.5, 0);
-        this.director.fx.down = sstep(RELEASE - 0.2, LAND + 0.4, this.santaT);
       }
     }
 
@@ -404,22 +409,24 @@ export class ItemFX {
     const fallT = LAND - RELEASE;
     // 실제로 보이는 효과만 버퍼 앞에 모은다. 숨겨진 슬롯은 GPU에 제출하지 않는다.
     this.hideAll();
+    const elapsed = sim.stateTime - this.flightStart - RELEASE;
     this.falls = this.falls.filter((f) => {
-      f.t += dt;
       const p = this.byId(f.id);
-      if (!p || f.t > fallT + 0.05) {
+      if (!p || elapsed >= fallT - 1e-6) {
         if (p) { sparks.burst(p.x, p.y + 2.2, p.z, f.color, 36, 4.5, 0.6, 3); sparks.burst(p.x, p.y + 2.2, p.z, _c.set('#fff2b0'), 16, 3, 0.4, 2); this.onLand?.(); }
         return false;
       }
-      const a = Math.max(0, f.t / fallT), e = a * a;
+      const a = Math.max(0, (elapsed - f.delay) / (fallT - f.delay)), e = a*a*(3 - 2*a);
+      f.progress = a;
       _v.set(p.x, p.y + 2.3, p.z).sub(f.from).multiplyScalar(e).add(f.from);
       _v.y += Math.sin(a * Math.PI) * 1.5;
+      f.position.copy(_v);
       const sc = 0.55 + 0.15 * Math.sin(a * 20);
       _q.setFromEuler(_e.set(f.spin + time * 3, f.spin * 2 + time * 4, 0.3));
       _m.compose(_v, _q, _s.setScalar(sc));
       const slot = this.box.count++;
       this.box.setMatrixAt(slot, _m); this.ribbon.setMatrixAt(slot, _m); this.box.setColorAt(slot, f.color);
-      if (this.rnd() < 0.7) sparks.emit(_v.x, _v.y, _v.z, 0, 0.3, 0, this.rnd() < 0.5 ? f.color : _c.set('#ffffff'), 0.45, 0.6, 0);
+      if (this.rnd() < Math.min(0.7, 32 * dt)) sparks.emit(_v.x, _v.y, _v.z, 0, 0.3, 0, this.rnd() < 0.5 ? f.color : _c.set('#ffffff'), 0.45, 0.6, 0);
       return true;
     });
 

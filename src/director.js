@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { damp, clamp, lerp, smoothstep } from './noise.js';
 import { Coverage, distance } from './coverage.js';
+import { RELEASE } from './items.js';
 import { SUN_DIR } from './world/atmosphere.js';
 
 // 트랙 오른쪽 벡터 r 기준, 해가 있는 쪽(+1/-1). 카메라를 그쪽에 두면 선수가 순광으로 보인다.
@@ -17,6 +18,8 @@ export const SHOTS = {
   crane: '크레인 스윕',
   duel: '선두 추월',
   parallel: '친구와 나란히',
+  rail: '추월 레일캠',
+  cable: '대열 케이블캠',
   snow: '눈밭 질주',
   shoulder: '어깨너머 추격',
   relay: '별빛 릴레이',
@@ -27,12 +30,14 @@ export const SHOTS = {
   watch: '선수 따라가기',
   winner: '우승자 오빗',
   santa: '🎅 산타 썰매',
+  gift: '🎁 선물 도착',
   focus: '❄️ 명중 클로즈업',
 };
 export const SHOT_KEYS = ['orbit', 'chase', 'side', 'fpv', 'top', 'front', 'crane'];
 
-const SOLO = ['parallel', 'side', 'shoulder', 'snow', 'sweep', 'fpv'];
-const TEAM = ['sled', 'parallel', 'side', 'shoulder', 'sled', 'sweep', 'snow'];
+// 높이와 진행 방향을 교차한다. 30초에도 전경과 근접 컷이 모두 들어간다.
+const SOLO = ['side', 'top', 'rail', 'crane', 'fpv', 'cable', 'parallel', 'orbit', 'snow', 'shoulder', 'sweep'];
+const TEAM = ['sled', 'top', 'rail', 'crane', 'fpv', 'cable', 'side', 'orbit', 'parallel', 'sled', 'snow', 'sweep'];
 const CALM = ['parallel', 'side', 'shoulder', 'sweep'];
 
 export class CameraDirector {
@@ -94,12 +99,15 @@ export class CameraDirector {
     this.teamMode = this.sim.teamMode;
     this.teamIdx = group[0].teamIdx;
     this.finale = false;
-    this.coverage.cut(group, this.sim.teamMode);
+    // 원경은 개인 출연 순서와 팀별 기회를 소모하지 않는다.
+    if (shot !== 'top') this.coverage.cut(group, this.sim.teamMode);
     if (shot === 'arch') {
       const length = this.sim.track.length;
       this.archAt = Math.ceil(this.sim.sCenter(group[0]) / length) * length;
     }
-    this.duration = duration;
+    // 정면 피니시 직전의 짧은 컷을 피한다.
+    const spare = this.sim.timeLeft - 3.6 - duration;
+    this.duration = spare > 0 && spare < 1.5 ? duration + spare + 0.05 : duration;
     this.eventCut = event;
     if (event) this.lastEvent = this.sim.stateTime;
   }
@@ -125,12 +133,26 @@ export class CameraDirector {
   }
 
   special(kind, sec) {
-    if (!this.allowItem() && !(this.auto && !this.hold && this.sim.state === 'race' &&
-        this.shot === 'duel' && this.sim.timeLeft > 10)) return;
-    this.hold = { shot: kind, t: Math.min(sec, 5.4) };
+    // 정시 비행은 일반 이벤트 쿨다운과 무관하다. 직접 지정한 시점만 우선한다.
+    if (!this.auto || this.sim.state !== 'race' || this.sim.timeLeft <= 3.6 || this.hold?.shot === 'watch') return;
+    this.hold = { shot: kind, t: sec, until: this.sim.stateTime + sec };
     this.cutTo(kind, true);
     this.lastEvent = this.sim.stateTime;
     this.eventCut = true;
+  }
+
+  followGift(gifts, landing = false) {
+    if (this.hold?.shot !== 'santa') return;
+    const ids = new Set(gifts.map(g => g.id));
+    if (landing && this.shot === 'gift' && ids.has(this.group[0]?.id)) return;
+    const receiving = p => ids.has(p.id);
+    if (!this.sim.players.some(receiving)) {
+      if (landing) this.hold.t = 0;
+      return;
+    }
+    // 1위가 아니라 실제 받는 친구 중 덜 비춘 학생과 바로 옆 수령자를 잡는다.
+    const group = this.coverage.select(this.sim, receiving).filter(receiving);
+    this.frame('gift', group, this.hold.t, true);
   }
 
   focusOn(p, sec) {
@@ -195,13 +217,26 @@ export class CameraDirector {
       const event = s.players.some(star) ? star : s.players.some(boost) ? boost : null;
       if (event) return this.frame(event === star ? 'relay' : 'boost', c.select(s, event), 3.6, true);
     }
-    const group = c.select(s);
     const sequence = this.reduced ? CALM : s.teamMode ? TEAM : SOLO;
-    let shot = sequence[this.cycle++ % sequence.length];
+    // 재경기에는 다른 구도로 시작한다. 15초 판은 넓은 전경보다 학생 노출을 우선한다.
+    const offset = (c.round - 1) * 3;
+    let shot = sequence[(this.cycle++ + offset) % sequence.length];
+    if (s.duration <= 15 && !this.reduced) shot = this.cycle === 1 ? (s.teamMode ? 'sled' : 'parallel') : 'rail';
+    if (shot === 'top') {
+      // 컷 경계에서만 가장 많은 선수가 함께 달리는 곳을 찾는다.
+      let anchor = s.players[0], most = 0;
+      for (const p of s.players) {
+        let count = 0;
+        for (const q of s.players) if (distance(p, q) < 9) count++;
+        if (count > most) { most = count; anchor = p; }
+      }
+      return this.frame('top', [anchor], 2.6);
+    }
+    const group = c.select(s);
     const untilArch = s.track.length - s.sCenter(group[0]) % s.track.length;
     if (!this.reduced && !s.teamMode && untilArch < 12 && untilArch > 2 && group[0].speed > 2 && group[0].speed < 10) shot = 'arch';
-    if (s.duration <= 30 && s.players.length > 8) shot = ['parallel', 'sweep', 'side'][(this.cycle-1)%3];
-    const duration = s.duration <= 30 ? 4 : urgent ? 3.5 : missing ? 4.3 : 5.4;
+    const duration = this.reduced ? (urgent ? 3.5 : 5.4) :
+      s.duration <= 30 ? 3.2 : urgent ? 3.5 : missing ? 4 : 4.6;
     this.frame(shot, group, duration);
   }
 
@@ -235,14 +270,52 @@ export class CameraDirector {
     // 거리와 화각을 함께 맞춘다. 동료가 멀어져도 눈밭 가운데를 따라가지 않는다.
     let along = 0.96, across = 0.26 - 0.4*k, rise = 0.38, zoom = 0;
     switch (this.shot) {
-      case 'side': along = k - 0.45; across = 1; rise = 0.36; break;
+      case 'top': {
+        // 진행 방향을 위로 고정. 선두 대신 이번에 선택된 선수 주변의 여러 레인을 담는다.
+        eye.copy(look).addScaledVector(forward, -2);
+        eye.y += lerp(27, 19, k);
+        look.addScaledVector(forward, 2);
+        return;
+      }
+      case 'crane':
+        along = 1; across = 0.9 - 1.25*k; rise = 1.75 - 1.55*k;
+        zoom = 9*(1-k); break;
+      case 'orbit': {
+        const a = lerp(-1.05, 1.05, k);
+        along = Math.sin(a); across = Math.cos(a); rise = 0.65 - 0.35*k;
+        zoom = 3*(1-k); break;
+      }
+      case 'gift': {
+        const box = this.fx?.falls.find(f => f.id === p.id);
+        const descent = box && !this.reduced ? 1 - smoothstep(0.82, 1, box.progress) : 0;
+        // 선물 상자를 따라 내려와 얼굴·머리 위 상자·팝업을 한 화면에 남긴다.
+        look.y += 0.92;
+        if (descent) look.lerp(box.position, descent);
+        along = 0.88; across = 0.68 - 0.36*k; rise = 0.22 + 0.27*descent;
+        zoom = 1.9 + 2*descent; break;
+      }
+      case 'rail':
+        // 낮은 눈높이에서 뒤 → 정측면 → 앞. 가까워질 때는 레일과 간격을 남긴다.
+        along = lerp(-1.25, 1.45, k); across = 0.86; rise = 0.12 + 0.17*k;
+        zoom = 1.7*Math.abs(2*k-1); break;
+      case 'cable':
+        along = -0.92; across = lerp(1.15, -1.15, k); rise = 0.92;
+        zoom = 3.6 - 2.2*Math.sin(Math.PI*k); break;
+      case 'side':
+        along = k - 0.45; across = 1; rise = 0.36;
+        // 교사 화면을 폰과 나란히 띄운 좁은 창에서는 옆 선수까지 시야를 넓힌다.
+        zoom = Math.min(span, 3) * clamp(1.5 - this.cam.aspect, 0, 0.6);
+        break;
       case 'watch': case 'focus': along = 0.58 + k*0.35; across = 0.8 - k*0.4; rise = 0.32; break;
       case 'snow': case 'boost': {
         const climb = this.reduced ? 1 : smoothstep(0.6, 2.2, T);
         along = 0.18 + k*0.5; across = 0.95; rise = 0.01 + 0.41*climb;
         look.y -= 0.38*(1-climb); break;
       }
-      case 'shoulder': case 'fpv': case 'relay':
+      case 'fpv':
+        along = -1; across = 0.34*Math.sin(1.65*Math.PI*k); rise = 0.88 - 0.69*k;
+        look.addScaledVector(forward, 0.85); zoom = 4 - 4.6*k; break;
+      case 'shoulder': case 'relay':
         along = -1; across = 0.55 - k*0.28; rise = 0.28 + 0.27*k;
         look.addScaledVector(forward, 0.65); zoom = 0.8 - k; break;
       case 'sweep': along = -0.7; across = this.reduced ? 0.4 : Math.sin(T*0.85); rise = 1.1 - k*0.45;
@@ -269,7 +342,9 @@ export class CameraDirector {
     eye.copy(look).addScaledVector(forward, along*radius).addScaledVector(right, this.side*across*radius);
     eye.y += rise*radius;
     // 캔디 지팡이와 아치 기둥은 중심에서 ±10m. 근접 컷은 항상 안쪽에 둔다.
-    const lateral = p.lat + (eye.x-p.x)*right.x + (eye.z-p.z)*right.z;
+    // 상자는 다른 레인에서 날아오므로 수령자 대신 상자의 현재 구도를 기준으로 한다.
+    const ref = this.shot === 'gift' && this.fx?.falls.length ? look : p;
+    const lateral = p.lat + (eye.x-ref.x)*right.x + (eye.z-ref.z)*right.z;
     eye.addScaledVector(right, clamp(lateral,-8.2,8.2)-lateral);
     if (this.shot === 'arch' && !this.reduced) {
       // 실제 아치 안쪽에서 기다렸다가 주자가 지나갈 때 트래킹으로 전환한다.
@@ -296,7 +371,7 @@ export class CameraDirector {
     const invalid = this.group.length && (s.teamMode !== this.teamMode ||
       this.group.some(p => !s.players.includes(p) || (s.teamMode && p.teamIdx !== this.teamIdx)));
     if (invalid || (this.hold &&
-        ((this.hold.t -= dt) <= 0 || !this.auto || s.state !== 'race' || (s.timeLeft <= 3.6 && this.hold.shot !== 'watch')))) {
+        ((this.hold.t -= dt) <= 0 || (this.hold.until != null && s.stateTime >= this.hold.until) || !this.auto || s.state !== 'race' || (s.timeLeft <= 3.6 && this.hold.shot !== 'watch')))) {
       this.hold = null;
       this.group = [];
       this.finale = false;
@@ -333,6 +408,7 @@ export class CameraDirector {
     if (this.group.length) {
       this.compose();
       follow = 7; lookFollow = 11; fov = 48;
+      if (this.shot === 'gift' && this.fx?.falls.length) follow = lookFollow = 42;
       if (this.shot === 'fpv') targetRoll = bend * 0.4;
     } else if (sim.teamMode && sim.squads.length) {
       // 썰매와 견인 대열의 중간을 겨냥한다. 먼 팀을 한 컷에 우겨 넣지 않는다.
@@ -364,7 +440,6 @@ export class CameraDirector {
       _tp.y += high;
       follow = lookFollow = 7;
       fov = group ? 55 : 49;
-      this._topUp = false;
     } else switch (this.shot) {
       case 'orbit': {
         const intro = sim.state === 'intro';
@@ -429,8 +504,6 @@ export class CameraDirector {
         _tp.y += 42 + Math.sin(T * 0.4) * 3 * motion;
         _tl.copy(_c).addScaledVector(_t, 4);
         follow = 2; lookFollow = 3; fov = 50;
-        // 위에서 볼 때 화면 위쪽이 진행 방향이 되도록 up 벡터를 진행 방향으로
-        this._topUp = true;
         break;
       }
       case 'front': {
@@ -444,16 +517,16 @@ export class CameraDirector {
         break;
       }
       case 'santa': {
-        // 무리 뒤 옆에서 올려다보며 앞쪽 하늘의 썰매를 잡고, 선물이 떨어지면 무리로 시선을 내린다
-        this.pack(_c, 8);
-        track.sample(sim.sCenter(leader) - 2, _p, _t, _r);
-        const cs = side, fx = this.fx;
-        _tp.copy(_c).addScaledVector(_t, -13).addScaledVector(_r, cs * 7);
-        _tp.y = _c.y + 3.2;
-        const down = fx ? fx.down : 1;
-        _tl.copy(_c).addScaledVector(_t, 4); _tl.y += 1.4;
-        if (fx && down < 1) _tl.lerp(fx.sleigh, (1 - down) * 0.85);
-        follow = 3; lookFollow = 3.5; fov = lerp(60, 50, down);
+        // 접근하는 루돌프부터 썰매까지 한 호흡으로. 썰매 길이의 중심은 산타보다 약 5m 앞.
+        const fly = this.reduced ? 0.55 : smoothstep(0, RELEASE, T);
+        const sleigh = this.fx?.sleighPos || this.pack(_c, 8);
+        _tl.copy(sleigh).addScaledVector(_t, -5);
+        _tl.y += 1.65;
+        const width = Math.min(1, this.cam.aspect / 1.6);
+        _tp.copy(_tl).addScaledVector(_t, lerp(-32, 2, fly))
+          .addScaledVector(_r, side * lerp(11, 18, fly) / width);
+        _tp.y += lerp(-6, 1.5, fly);
+        follow = lookFollow = 20; fov = 53;
         break;
       }
       case 'winner': {
@@ -467,7 +540,6 @@ export class CameraDirector {
         break;
       }
     }
-    if (this.shot !== 'top') this._topUp = false;
 
     // 지형 아래로 내려가지 않게
     const ground = this.h(_tp.x, _tp.z) + 1.0;
@@ -496,7 +568,7 @@ export class CameraDirector {
     cam.fov = Math.min(92, this.fov / Math.min(1,cam.aspect));
     cam.updateProjectionMatrix();
 
-    if (this._topUp) {
+    if (this.shot === 'top') {
       track.sample(sim.sCenter(leader), _p, _t);
       cam.up.copy(_t);
     } else {
@@ -505,10 +577,15 @@ export class CameraDirector {
     cam.lookAt(this.look);
     if (this.roll !== 0) cam.rotateZ(this.roll);
     cam.updateMatrixWorld();
-    if (this.group.length) {
+    if (this.group.length && this.shot !== 'top') {
       this.coverage.measure(sim, cam, this.group, dt, this.featured);
       this.blocked = this.featured.includes(leader) ? 0 : this.blocked + dt;
-      if (this.blocked > 0.38 && !(this.shot === 'sled' && T < 1.1)) this.reframe = true;
+      // 하강 연출의 원경은 이름표 크기에 못 미쳐도 가림이 아니다.
+      const establishing = (this.shot === 'gift' && this.fx?.falls.length) ||
+        (this.shot === 'crane' && T < this.duration*0.58) ||
+        (this.shot === 'sled' && T < 1.1);
+      if (establishing) this.blocked = 0;
+      else if (this.blocked > 0.38) this.reframe = true;
     }
   }
 }

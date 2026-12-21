@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { Items, FLY, dropTimes } from '../src/items.js';
+import { mulberry32 } from '../src/noise.js';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { Track, makeHeightFn } from '../src/world/terrain.js';
 import { RaceSim, demoRoster } from '../src/sim.js';
@@ -108,6 +110,24 @@ function broadcast({ teams = 1, math = false, uneven = false, calm = false, tied
   const first = new Map(), streak = new Map(), shots = new Set();
   d.onCut = key => { streak.clear(); shots.add(key); };
   let groupFrames = 0, emptyFrames = 0;
+  const drops = items && new Items(sim, {auto:true});
+  let flights = 0, deliveries = 0;
+  if (drops) {
+    drops.rnd = mulberry32(seed);
+    drops.listen(ev => {
+      if (ev.type === 'santa') {
+        d.special('santa', FLY); flights++;
+        assert.equal(d.shot,'santa');
+      } else if (ev.type === 'release' || ev.type === 'gift') {
+        d.followGift(ev.gifts,ev.type === 'gift');
+        if (ev.type === 'gift') {
+          assert.equal(d.shot,'gift');
+          assert.ok(d.group.length && d.group.every(p => drops.held(p.id)));
+          deliveries++;
+        }
+      }
+    });
+  }
   for (let i=1; i<=174*30; i++) {
     if (sim.state === 'race') {
       if (runaway) sim.players.forEach((p,j) => { p.localSteps += (j === 0 ? 8 : j%6 * 0.65)/30; });
@@ -116,15 +136,15 @@ function broadcast({ teams = 1, math = false, uneven = false, calm = false, tied
         if ((i/60+j*3)%7 < 4) { p.localSteps++; p.boost = 1; }
         if (j%4 === 0 && i%180 === 0) { p.stars++; p.starTime = 1.8; }
       });
-      if (items && i%450 === 0) d.special('santa',7.2);
       if (items && i%30 === 0) d.focusOn(sim.players[0],2.2);
     }
-    sim.update(1/30); d.update(1/30,i/30);
+    sim.update(1/30); if (drops) drops.update(); d.update(1/30,i/30);
     if (sim.state !== 'race' || sim.stateTime < 4.5) continue;
     checkFeatured(d);
     if (calm) { assert.equal(d.roll,0); assert.equal(d.rush,0); }
     if (d.featured.length >= 2) groupFrames++;
-    if (!d.featured.length) emptyFrames++;
+    // 산타 단독 비행은 빈 선수 컷이 아니다. 횟수와 실제 수령자 연결은 별도 검증한다.
+    if (!d.featured.length && d.shot !== 'santa') emptyFrames++;
     for (const p of sim.players) {
       if (!d.featured.includes(p)) { streak.delete(p); continue; }
       streak.set(p,(streak.get(p)||0)+1);
@@ -139,7 +159,10 @@ function broadcast({ teams = 1, math = false, uneven = false, calm = false, tied
   if (calm) assert.ok(!shots.has('fpv') && !shots.has('snow'));
   if (math) assert.ok(shots.has('relay'));
   if (teams > 1) assert.ok(shots.has('sled'));
-  if (items) assert.ok(shots.has('focus') || shots.has('santa'));
+  if (items) {
+    assert.equal(flights, dropTimes(sim.duration).length);
+    assert.equal(deliveries, flights);
+  }
   return first;
 }
 for (const opts of [{},{teams:2},{teams:8},{teams:8,uneven:true},{math:true},{teams:8,math:true},{tied:true,calm:true},{items:true},{runaway:true}]) broadcast(opts);
@@ -189,4 +212,53 @@ for (const opts of [{},{teams:2},{teams:8},{teams:8,uneven:true},{math:true},{te
   d.watch(sim.squads[3]); tick(60);
   assert.ok(d.featured.length && d.featured.every(q => d.group[0].teamIdx === q.teamIdx));
   d.manual('top'); tick(210); assert.equal(d.shot,'top'); assert.equal(d.auto,false);
+}
+
+// 짧은 경기에서도 출발·피니시 사이에 원경과 근경이 실제로 교차해야 한다.
+for (const n of [6,40]) for (const team of [false,true]) {
+  const {sim,camera,director:d} = setup(0);
+  camera.aspect = 1020/990;
+  sim.teamMode = team; sim.online = true; sim.duration = 30;
+  sim.setRoster(demoRoster(n,3),3); sim.reset(); sim.startCountdown();
+  const shots = new Set(), anchors = new Set();
+  let grouped = 0, high = 0, low = Infinity;
+  const speed = [7.2,5.4,4.8,6.6,4.3,5.2];
+  for (let i=0; i<34*30; i++) {
+    if (sim.state === 'race') sim.players.forEach((p,j) => p.localSteps += speed[j%6]/30);
+    sim.update(1/30); d.update(1/30,i/30);
+    if (sim.state !== 'race') continue;
+    shots.add(d.shot); checkFeatured(d);
+    if (!d.group.length) continue;
+    const p = d.group[0], elevation = camera.position.y - p.y;
+    if (d.shot === 'top') {
+      assert.ok(inFrame(camera,p)); assert.deepEqual(d.featured,[]);
+      high = Math.max(high,elevation);
+    } else {
+      anchors.add(p.id);
+      if (d.shot === 'rail') low = Math.min(low,elevation);
+      if (d.featured.length >= 2) grouped++;
+    }
+  }
+  for (const key of ['chase','top','rail','crane','fpv','cable','front']) assert.ok(shots.has(key),key);
+  assert.ok(high > 20 && low < 4 && grouped >= 30 && anchors.size >= 4);
+  console.log(`30s ${n} ${team?'team':'solo'}: ${[...shots].join(' ')}, ${anchors.size} anchors`);
+}
+// 초단기전에서는 출발 화면보다 산타가 먼저다. 지급 대상이 바뀌면 실제 수령자로 전환한다.
+{
+  const {sim,camera,director:d} = setup(6);
+  sim.duration = 15; sim.state = 'race'; sim.stateTime = 3;
+  d.update(1/30,3); d.special('santa', FLY); d.update(1/30,3);
+  assert.equal(d.shot,'santa');
+  const [p,q] = sim.players;
+  const position = new Vector3(p.x+4,p.y+10,p.z+12);
+  d.fx = { falls:[{ id:p.id, position, progress:0.5 }] };
+  sim.stateTime = 6.2;
+  d.followGift([{id:p.id}]); d.update(1/30,6.2);
+  assert.equal(d.shot,'gift'); assert.equal(d.group[0],p);
+  assert.ok(point.copy(position).project(camera).setZ(0).length() < 0.01);
+  d.fx.falls = []; sim.stateTime = 7.8;
+  d.followGift([{id:q.id}],true); d.update(1/30,7.8);
+  assert.equal(d.group[0],q); assert.ok(inFrame(camera,q));
+  sim.stateTime = 9.7; d.update(1/30,9.7);
+  assert.notEqual(d.shot,'gift'); assert.equal(d.hold,null);
 }
