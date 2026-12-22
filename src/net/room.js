@@ -34,7 +34,7 @@ export class Room {
     this.typing = null;
     this.progressDirty = false;
     this.choosing = !!session.chooseMode;
-    this.shakeItems = items?.on ?? true;
+    this.itemsOn = items?.on ?? true;
     this.stateAt = Date.now();
     this.lastState = sim.state;
     this.sendT = 0;
@@ -74,7 +74,7 @@ export class Room {
 
   get studentUrl() {
     const u = new URL('s.html', location.href);
-    u.search = '?r=' + this.code + '&k=' + this.tag;
+    u.search = '?r=' + this.code + '&k=' + this.tag + '&v=score2';
     const q = new URLSearchParams(location.search);
     for (const k of ['relay', 'relayOnly']) if (q.has(k)) u.searchParams.set(k, q.get(k) || '');
     return u.href;
@@ -84,14 +84,14 @@ export class Room {
     // 구버전의 자동 색상 그룹은 실제 팀전이 아니므로 개인전으로 이어간다.
     this.teams = s.teamMode && Number.isInteger(s.teams) && s.teams >= 2 && s.teams <= 8 ? s.teams : 1;
     this.choosing = !!s.choosing && !s.players.length && s.state === 'intro';
-    this.shakeItems = s.itemsOn ?? s.soloItems ?? true;
+    this.itemsOn = s.itemsOn ?? s.soloItems ?? true;
     this.round = s.round;
     this.math = P.validMath(s.math) ? s.math : null;
     for (const p of s.players) this.players.set(p.id, { ...p, team: p.team >= 0 && p.team < this.teams ? p.team : 0,
       score: p.score ?? p.raw, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
     this.order = s.players.map((p) => p.id);
     this.sim.timeLeft = this.sim.duration = this.math?.duration ?? (SHAKE_TIMES.includes(s.duration) ? s.duration : DEFAULT_TIME);
-    this.items?.setOn(!this.math && this.shakeItems);
+    this.items?.setOn(this.itemsOn);
     this.applyRoster();
     let el = Math.max(0, (Date.now() - s.stateAt) / 1000);
     if (s.state === 'countdown' && el >= 4) { s.state = 'race'; el -= 4; }
@@ -107,7 +107,7 @@ export class Room {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), name: this.name, code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
-        teamMode: this.teams > 1, choosing: this.choosing, itemsOn: this.shakeItems, math: this.math,
+        teamMode: this.teams > 1, choosing: this.choosing, itemsOn: this.itemsOn, math: this.math,
         state: this.sim.state, stateAt: this.stateAt, items: this.items?.dump(),
         players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, quiz:p.quiz, score: sp ? sp.localSteps : p.score }; }),
       }));
@@ -144,7 +144,7 @@ export class Room {
     this.sim.setRoster(this.order.map((id) => {
       const p = this.players.get(id);
       if (this.math) p.quiz ??= startQuiz(id);
-      return { id, name:p.name, team:p.team, score:p.score, streak:p.streak ?? p.quiz?.streak, best:p.best, stars:p.quiz?.stars };
+      return { id, name:p.name, team:p.team, raw:p.raw, score:p.score, streak:p.streak ?? p.quiz?.streak, best:p.best, stars:p.quiz?.stars };
     }), this.teams);
     this.onRoster?.();
   }
@@ -160,7 +160,8 @@ export class Room {
     this.math = math;
     this.sim.timeLeft = this.sim.duration = math?.duration ?? duration;
     this.choosing = false;
-    this.items?.setOn(!math && !typing && this.shakeItems);
+    this.items?.clear();
+    this.items?.setOn(this.itemsOn);
     this.applyRoster(); this.save(); this.broadcast();
     return true;
   }
@@ -184,8 +185,15 @@ export class Room {
         if (this.choosing || m.team >= this.teams) return;
         p = { id: m.id, name: m.name, team: m.team, raw: 0, score: 0, seen: now, last: now };
         if (this.typing) {
+          // 같은 기기의 재전송은 허용하되 새 참가자의 닉네임은 중복되지 않게 한다.
+          const duplicate = [...this.players.values(), ...this.waiting.values()].some(other =>
+            other.id !== m.id && other.name.normalize() === m.name.normalize() && now - other.seen < 15000);
+          if (duplicate) {
+            this.link.publish(P.topicDown(this.code), P.kick(m.id, 4, this.tag));
+            return;
+          }
           p.seq = p.streak = p.best = 0;
-          if (this.sim.state !== 'intro') { // 출발 명단과 팀 평균의 분모 고정
+          if (this.sim.state !== 'intro') { // 출발 명단과 이미 얻은 개인 기여도 유지
             if (this.waiting.has(p.id) || this.waiting.size < P.MAX_PLAYERS) this.waiting.set(p.id,p);
             return;
           }
@@ -200,7 +208,15 @@ export class Room {
       if (m.seq <= p.seq || m.best < p.best || m.raw > this.typing.duration * 30) return;
       const sp = this.simP(p.id);
       p.seen = now; p.seq = m.seq;
-      sp.localSteps = p.raw = p.score = m.raw;
+      // 원문 없이 각 점수 위치에서 적용한 배율만 한 판 동안 기억한다.
+      // 지울 때 당시 배율로 취소하고 같은 자리를 다시 칠 때도 원래 값으로 복원한다.
+      // 쿠키는 별도 가산이므로 수정·재전송에도 사라지지 않는다.
+      const weights = p.weights ??= [];
+      const mult = this.items?.mult(m.id) ?? 1;
+      for (let i = p.raw; i < m.raw; i++) p.score += (weights[i] ??= mult);
+      for (let i = m.raw; i < p.raw; i++) p.score -= weights[i];
+      sp.raw = p.raw = m.raw;
+      sp.localSteps = p.score;
       sp.streak = p.streak = m.streak;
       sp.best = p.best = m.best;
       this.progressDirty = true;
@@ -211,7 +227,8 @@ export class Room {
       p.seen = now;
       const sp = this.simP(p.id);
       if (grade(this.math,q,m.choice,stamp)) {
-        sp.localSteps = p.score = ++p.raw;
+        sp.raw = ++p.raw;
+        sp.localSteps = p.score += this.items?.mult(m.id) ?? 1;
         sp.boost = 1;
         if (q.stars > sp.stars) { sp.stars = q.stars; sp.starTime = 1.8; }
       }
@@ -231,9 +248,10 @@ export class Room {
       // raw는 폰의 중복 검사용 누적 횟수다. 개인별 보정 점수에 새로 들어온 횟수만 더한다.
       const fever = !this.sim.teamMode && this.sim.fever;
       if (sp) p.score = sp.localSteps += d * (fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
-    } else if (m.t === 4 && p && !this.math && !this.typing) { // USE: 폰의 아이템 버튼
+    } else if (m.t === 4 && p) { // USE: 폰의 아이템 버튼
       p.seen = now;
-      if (m.round === this.round && this.items?.use(m.id, m.item)) {
+      // 앞선 선물의 늦은 재전송으로 다음 차수의 같은 종류를 쓰지 않는다.
+      if (m.round === this.round && this.items?.s(m.id).gift === m.gift && this.items.use(m.id, m.item)) {
         p.score = this.simP(m.id).localSteps;
         this.progressDirty = true;
       }
@@ -267,8 +285,11 @@ export class Room {
       this.typing.seed = seed === this.lastSeed ? seed % 0xffffffff + 1 : seed;
       this.lastSeed = this.typing.seed;
     }
-    for (const p of this.players.values()) p.seq = p.streak = p.best = 0;
-    for (const sp of this.sim.players) sp.localSteps = sp.streak = sp.best = 0;
+    for (const p of this.players.values()) {
+      p.seq = p.streak = p.best = 0;
+      p.weights = [];
+    }
+    for (const sp of this.sim.players) sp.raw = sp.localSteps = sp.streak = sp.best = 0;
     if (lobby) this.applyRoster();
   }
 
@@ -302,27 +323,29 @@ export class Room {
   sendItems() {
     const it = this.items; if (!it) return;
     this.itemV = it.version; this.itemT = performance.now() / 1000;
-    if (this.math || this.typing) return;
-    const list = this.sim.players.map((sp) => ({ id: sp.id, item: it.held(sp.id), flags: it.flags(sp.id) }));
+    const list = this.sim.players.map((sp) => ({ id: sp.id, item: it.held(sp.id), gift: it.s(sp.id).gift, flags: it.flags(sp.id) }));
     this.link.publish(P.topicDown(this.code), P.items(this.round, it.on, list, this.tag));
   }
   /** 산타 등장·공격 결과 같은 순간 소식 */
   sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids, this.tag)); }
   setItems(on) {
-    if (this.math || this.typing) return;
-    this.shakeItems = on; this.items?.setOn(on); this.save();
+    if (this.sim.state === 'race' || this.sim.state === 'countdown') return;
+    this.itemsOn = on; this.items?.setOn(on); this.save();
   }
   broadcast() {
     const sim = this.sim;
     const stamp = Date.now();
-    const list = (sim.sorted || sim.players).map((sp, i) => {
-      const entry = { id:sp.id, rank:sim.teamMode || sim.state === 'finish' ? sp.rank : i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
+    const list = (sim.sorted || sim.players).map(sp => {
+      const entry = { id:sp.id, rank:sp.rank, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
       if (this.math) {
-        const q = this.players.get(sp.id).quiz;
+        const { quiz:q, raw } = this.players.get(sp.id);
+        entry.score = entry.raw + sp.stars;
+        entry.half = sp.localSteps % 1 !== 0;
+        entry.raw = raw;
         Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, stars:sp.stars, review:q.review, wait:q.until-stamp });
       } else if (this.typing) {
         const { raw, seq, streak, best } = this.players.get(sp.id);
-        Object.assign(entry,{ rank:sp.rank, raw, seq, streak, best });
+        Object.assign(entry,{ rank:sp.rank, score:entry.raw, raw, seq, streak, best });
       }
       return entry;
     });

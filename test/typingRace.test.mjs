@@ -47,19 +47,20 @@ test('타자 개인전: 지운 글자 반영, 연속 성공·피버·거리와 �
   assert.deepEqual(honors(s), []);
 });
 
-test('타자 팀전: 5명 100점과 4명 80점 공동 우승, 이탈·추가 참가로 명단과 평균 불변', () => {
+test('타자 팀전: 인원이 달라도 100점이 80점보다 앞선다. 이탈·추가 참가로 명단 불변', () => {
   const s = race(9,2), [a,b] = s.squads;
   a.members[0].localSteps = 100; b.members[0].localSteps = 80;
   a.members[0].best = b.members[0].best = 4;
   s.setRoster(demoRoster(8,2)); s.setRoster(demoRoster(10,2));
   s.update(.05);
   assert.equal(s.players.length,9);
-  assert.equal(a.dist,b.dist);
-  assert.equal(a.localSteps,20);
-  assert.ok(s.players.every(p => p.rank === 1));
-  a.members[0].localSteps -= 2;
+  assert.deepEqual([a.localSteps,b.localSteps],[100,80]);
+  assert.equal(typingGap(s),'20점 차');
+  assert.ok(a.members.every(p => p.rank === 1));
+  assert.ok(b.members.every(p => p.rank === 2));
+  a.members[0].localSteps -= 22;
   s.update(.05);
-  assert.equal(typingGap(s), '평균 0.4점 차');
+  assert.equal(typingGap(s), '2점 차');
   assert.equal(a.rank,2);
   assert.equal(awardLayout(s).groups[0].members.length,4);
   a.members[0].localSteps += 2;
@@ -72,12 +73,13 @@ test('타자 팀전: 5명 100점과 4명 80점 공동 우승, 이탈·추가 참
   s.setRoster(demoRoster(8,2)); assert.equal(s.players.length,8);
 });
 
-test('소수점 평균을 잘라내지 않고 1점 미만과 전원 동점도 판정한다', () => {
+test('개인별 정수 부분을 합산하고 전원 동점도 판정한다', () => {
   const s = race(7,2);
-  s.players[0].localSteps = s.players[1].localSteps = 1;
+  s.players[0].localSteps = s.players[2].localSteps = 1.5;
+  s.players[1].localSteps = 1;
   s.update(.05,30);
-  assert.deepEqual(s.squads.map(q => typingScore(q.localSteps)), ['0.333점','0.25점']);
-  assert.equal(typingGap(s),'평균 0.083점 차');
+  assert.deepEqual(s.squads.map(q => typingScore(q.localSteps)), ['2점','1점']);
+  assert.equal(typingGap(s),'1점 차');
   assert.deepEqual(awardLayout(s).groups[0].entries,[s.squads[0]]);
   const all = race(40,8);
   all.update(.05,30);

@@ -5,6 +5,8 @@ import { Room, savedRoom } from '../src/net/room.js';
 import { RaceSim } from '../src/sim.js';
 import { Track } from '../src/world/terrain.js';
 
+import { Items, SLEIGH, COOKIE, BLIZZARD } from '../src/items.js';
+
 const tag = 4097;
 const hello = (id, team = 0) => P.hello(id,team,`눈꽃${id}`,tag);
 const progress = (id, seq, raw, streak = 0, best = streak, round = 1) => P.typingProgress(id,round,seq,raw,streak,best,tag);
@@ -59,8 +61,8 @@ function classroom(t) {
   const sim = new RaceSim(new Track(), () => 0, [], 1);
   sim.online = true;
   const room = new Room(sim,{ session:{ code:'1234', tag, link, chooseMode:true },
-    items:{ on:true, setOn(on) { this.on = on; }, dump() {}, use() { assert.fail('아이템 사용'); } } });
-  const advance = dt => { ms += dt*1000; sim.update(dt); room.update(); };
+    items:new Items(sim) });
+  const advance = dt => { ms += dt*1000; sim.update(dt); room.items.update(); room.update(); };
   const state = () => packets.findLast(m => m.t===10);
   return { room, sim, packets, state, advance, writes, events, storage };
 }
@@ -74,7 +76,7 @@ test('급수·시간 검증, 입장 전 선택과 타자 대결은 기존 방 �
   assert.ok(r.setTeams(1,null,30,{grade:7}));
   assert.equal(state().choosing,false); assert.deepEqual(state().typing,{grade:7,seed:0,duration:30});
   assert.equal(sim.typing,r.typing);
-  r.setItems(true); assert.equal(r.items.on,false);
+  r.setItems(true); assert.equal(r.items.on,true);
   r.recv(hello(1)); r.recv(hello(2)); r.recv(P.bye(2,tag));
   assert.deepEqual(r.order,[1]); assert.equal(r.setTeams(1),false);
   sim.startCountdown(); r.update(); r.recv(hello(3));
@@ -101,7 +103,7 @@ test('타자 경기: 수정·재전송·지연·다른 모드 입력 구분, 종
   const sp = r.simP(1);
   assert.deepEqual([sp.localSteps,sp.streak,sp.best],[4,0,2]);
   r.recv(progress(2,1,4,2)); advance(.2);
-  assert.deepEqual(state().list.find(p=>p.id===1),{ id:1, team:0, rank:1, raw:4, seq:3, streak:0, best:2 });
+  assert.deepEqual(state().list.find(p=>p.id===1),{ id:1, team:0, rank:1, raw:4, score:4, seq:3, streak:0, best:2 });
   advance(29.8); assert.equal(state().st,3);
   r.recv(progress(1,4,6,3)); assert.equal(r.players.get(1).raw,4);
   assert.deepEqual(state().list.map(p=>p.rank),[1,1]);
@@ -116,7 +118,7 @@ test('타자 경기: 수정·재전송·지연·다른 모드 입력 구분, 종
   events.pagehide(); assert.equal(sim.players.length,0); assert.deepEqual(writes,[]);
 });
 
-test('불균등 팀전: 늦은 입장 대기, 연결 복구·이탈 후 분모 유지, 다음 판 명단 정리와 재편성', t => {
+test('불균등 팀전: 늦은 입장 대기, 연결 복구·이탈 후 합계 유지, 다음 판 명단 정리와 재편성', t => {
   const { room:r, sim, state, advance } = classroom(t);
   r.setTeams(2,null,30,{grade:7});
   r.recv(hello(1,1)); r.recv(hello(2)); r.recv(hello(3));
@@ -129,8 +131,8 @@ test('불균등 팀전: 늦은 입장 대기, 연결 복구·이탈 후 분모 �
   r.recv(hello(3,1)); r.recv(progress(3,2,5));
   assert.equal(r.players.get(3).team,0); assert.equal(r.present(3),true);
   r.recv(P.bye(3,tag)); advance(60);
-  assert.deepEqual(sim.squads.map(s=>s.localSteps),[10,10]);
-  assert.deepEqual(state().list.map(p=>p.rank),[1,1,1]);
+  assert.deepEqual(sim.squads.map(s=>s.localSteps),[20,10]);
+  assert.deepEqual(state().list.map(p=>p.rank),[1,1,2]);
   r.recv(hello(4,1)); r.recv(hello(5)); r.recv(P.bye(5,tag)); assert.equal(r.players.size,3);
   r.recv(hello(2)); sim.reset(); r.update();
   assert.deepEqual(r.order,[2,4]); // 1번은 15초 이상 무응답, 3·5번은 퇴장, 4번은 대기 후 합류
@@ -163,4 +165,48 @@ test('선택 후 흔들기 저장과 방 종료는 기존 동작 유지', t => {
   assert.ok(r.setTeams(1,null,30)); r.recv(hello(1));
   assert.equal(savedRoom().players[0].id,1);
   r.newRoom(); assert.equal(storage.has('sr_teacher'),false);
+});
+
+test('타자 팀 아이템: 중복 닉네임 거절, 사용·수정·재전송에도 실제 글자 수와 개인별 기여 구분', t => {
+  const {room:r,sim,packets,state,advance,writes} = classroom(t);
+  r.setTeams(2,null,60,{grade:7});
+  r.recv(hello(1)); r.recv(P.hello(2,0,' 눈꽃1 ',tag));
+  assert.equal(packets.at(-1).why,4);
+  assert.deepEqual(r.order,[1]);
+  r.recv(hello(2)); r.recv(hello(3,1));
+  sim.startCountdown(); r.update(); advance(4); advance(10); advance(5);
+  const use = (id,item) => {
+    assert.ok(r.items.held(id));
+    r.items.s(id).it = item;
+    r.recv(P.use(id,r.round,item,tag,r.items.s(id).gift)); r.recv(P.use(id,r.round,item,tag,r.items.s(id).gift));
+  };
+  use(1,COOKIE); use(2,SLEIGH); use(3,BLIZZARD);
+  r.recv(progress(1,1,4)); r.recv(progress(2,1,10)); r.recv(progress(3,1,12));
+  advance(.2);
+  assert.deepEqual(state().list.map(p=>[p.id,p.raw,p.score]),[[1,4,7],[2,10,10],[3,12,12]]);
+  assert.deepEqual(sim.squads.map(g=>g.localSteps),[17,12]);
+  advance(6);
+  r.recv(progress(1,2,1)); advance(.2);
+  assert.equal(r.simP(1).localSteps,5.5);
+  r.recv(progress(1,3,5)); r.recv(progress(1,2,1)); advance(.2);
+  assert.equal(r.simP(1).localSteps,8);
+  assert.equal(sim.squads[0].localSteps,18);
+  sim.reset(); r.update(); assert.deepEqual(writes,[]);
+  assert.ok(sim.players.every(p=>!p.raw && !p.localSteps));
+});
+
+test('같은 종류의 다음 선물은 이전 사용 패킷이 늦게 도착해도 유지', t => {
+  const {room:r,sim,advance,packets} = classroom(t);
+  r.setTeams(1,null,60,{grade:7}); r.recv(hello(1));
+  r.items.roll = () => COOKIE;
+  sim.startCountdown(); r.update(); advance(4); advance(15);
+  const held = () => packets.findLast(m=>m.t===12).list[0];
+  assert.equal(held().gift,1);
+  const first = P.use(1,r.round,COOKIE,tag,held().gift);
+  r.recv(first); advance(15);
+  assert.equal(held().gift,2);
+  r.recv(first);
+  assert.equal(r.items.held(1),COOKIE); assert.equal(r.simP(1).localSteps,5);
+  r.recv(P.use(1,r.round,COOKIE,tag,held().gift));
+  assert.equal(r.items.held(1),0); assert.equal(r.simP(1).localSteps,10);
 });

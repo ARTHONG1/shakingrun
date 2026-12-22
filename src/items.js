@@ -55,7 +55,7 @@ export class Items {
   bump() { this.version = (this.version + 1) | 0; }
   s(id) {
     let s = this.st.get(id);
-    if (!s) this.st.set(id, (s = { it: 0, boost: 0, slow: 0, star: 0, shield: false, atk: -99, autoAt: 0 }));
+    if (!s) this.st.set(id, (s = { it: 0, gift: 0, boost: 0, slow: 0, star: 0, shield: false, atk: -99, autoAt: 0 }));
     return s;
   }
   get t() { return this.sim.state === 'race' ? this.sim.stateTime : 1e9; }
@@ -65,7 +65,7 @@ export class Items {
     const t = this.t;
     return (s.boost > t ? FX.boost : 0) | (s.slow > t && !(s.star > t) ? FX.slow : 0) | (s.shield ? FX.shield : 0) | (s.star > t ? FX.star : 0);
   }
-  /** 흔들기 1회가 몇 걸음으로 쳐지는지 */
+  /** 새로 들어오는 걸음·정답·타자 점수에만 적용할 배율 */
   mult(id) {
     const f = this.flags(id);
     return (f & FX.boost ? 2 : 1) * (f & FX.star ? 1.5 : f & FX.slow ? 0.5 : 1);
@@ -78,12 +78,12 @@ export class Items {
   dump() {
     const t = this.t;
     return [...this.st].filter(([, s]) => s.it || s.shield || Math.max(s.boost, s.slow, s.star, s.atk + ATK_COOLDOWN) > t)
-      .map(([id, s]) => [id, s.it, +s.shield, s.boost, s.slow, s.star, s.atk]);
+      .map(([id, s]) => [id, s.it, +s.shield, s.boost, s.slow, s.star, s.atk, s.gift]);
   }
   load(arr) {
     this.clear();
-    for (const [id, it, sh, boost = 0, slow = 0, star = 0, atk = -99] of arr || []) {
-      Object.assign(this.s(id), { it, shield: !!sh, boost, slow, star, atk });
+    for (const [id, it, sh, boost = 0, slow = 0, star = 0, atk = -99, gift = 0] of arr || []) {
+      Object.assign(this.s(id), { it, gift, shield: !!sh, boost, slow, star, atk });
     }
   }
 
@@ -105,7 +105,7 @@ export class Items {
     dropTimes(sim.duration).forEach((T, i) => {
       if (this.done.has(i) || t < T) return;
       this.done.add(i);
-      this.pending = { T, stage: 0, gifts: [] };
+      this.pending = { T, gift: i + 1, stage: 0, gifts: [] };
       this.emit({ type: 'santa', n: i });
     });
     const d = this.pending;
@@ -115,7 +115,7 @@ export class Items {
       const got = d.gifts.filter((g) => this.sim.players.some((p) => p.id === g.id) && !this.s(g.id).it);
       // 선물이 떨어지는 사이에 입장하거나 아이템을 사용한 팀원도 빠뜨리지 않는다.
       if (sim.teamMode) got.push(...this.pick(new Set(got.map(g => g.id))));
-      for (const g of got) this.s(g.id).it = g.item;
+      for (const g of got) Object.assign(this.s(g.id), { it: g.item, gift: d.gift });
       this.bump();
       this.emit({ type: 'gift', gifts: got });
     }
@@ -167,7 +167,7 @@ export class Items {
     s.it = 0; s.autoAt = 0;
     const ev = { type: 'use', id, item: it, hits: [] };
     if (it === SLEIGH) s.boost = t + 5;
-    else if (it === COOKIE) list[me].localSteps += 15;
+    else if (it === COOKIE) list[me].localSteps += sim.math ? 1 : sim.typing ? 5 : 15;
     else if (it === SHIELD) s.shield = true;
     else if (it === STAR) s.star = t + 4;
     else if (it === SNOWBALL) {

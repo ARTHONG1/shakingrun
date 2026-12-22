@@ -20,7 +20,7 @@ export function makeTitles(hud, skip) {
     <div class="veil"></div><button type="button" id="skipCeremony">결과 바로 보기 »</button>`;
   const find = sel => view.querySelector(sel);
   const veil = find('.veil'), title = find('.title'), name = find('strong'), progress = find('.reprise div');
-  const key = e => { if (!view.hidden && e.key === 'Escape') skip(); };
+  const key = e => { if (!view.hidden && e.key === 'Escape' && !document.fullscreenElement && !document.webkitFullscreenElement) skip(); };
   find('button').onclick = skip;
   addEventListener('keydown',key);
   hud.append(view);
@@ -40,7 +40,7 @@ export function makeTitles(hud, skip) {
     find('.tie').textContent = tied ? `공동 ${rank}위` : '';
     name.textContent = entries.length <= 3 ? entries.map(e=>e.name).join(' · ') : `${entries.length}${team ? '팀' : '명'} 공동 수상`;
     name.style.fontSize = `calc(${Math.min(1,5/Array.from(name.textContent).length)} * var(--name))`;
-    find('em').textContent = sim.typing ? `${team ? '팀 평균  ' : ''}${typingScore(entries[0].localSteps)}` :
+    find('em').textContent = sim.typing ? `${team ? '팀 합계  ' : ''}${typingScore(entries[0].localSteps)}` :
       `${team ? '팀 합계  ' : ''}${pts.toLocaleString('ko-KR')}${sim.math ? '점' : '회'}`;
     view.classList.toggle('calm',calm);
     title.hidden = false;

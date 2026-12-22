@@ -1,7 +1,5 @@
 /* 흔들기 팀전도 개인 아이템을 사용하되 피버는 없다. */
-#hud.team-mode #fever,
-#hud.math-mode :is(#fever, #santaBanner, #itemFeed, #itemLegend),
-#hud.math-mode :is(#btnItems, .row .it),
+#hud:is(.team-mode, .math-mode) #fever,
 #hud:not([data-state="race"]) .sled-tags { display: none; }
 
 #hud.math-mode #left, #hud.team-mode #right, #hud:is(.team-mode, .math-mode) #podium {
@@ -10,7 +8,7 @@
   border-color: #c4e9ff66;
   font-variant-numeric: tabular-nums;
 }
-#hud.team-mode #right { width: clamp(256px, 22vw, 320px); padding: 12px; }
+#hud.team-mode #right { width: clamp(300px, 24vw, 360px); padding: 12px; }
 #hud.team-mode #right h3 { margin: 2px 0 10px 5px; letter-spacing: .1em; opacity: .95; color: #c9edff; }
 #hud.team-mode #teams, .squad-results { display: grid; gap: 4px; }
 .squad-row {
@@ -61,7 +59,7 @@
   #hud.team-mode #title { display: none; }
   #hud.team-mode #timer { font-size: 36px; }
   #hud.team-mode #stateLabel { font-size: 11px; }
-  #hud.team-mode #right { right: 10px; top: 10px; width: 190px; padding: 7px; --line-height: clamp(22px, 5vh, 32px); }
+  #hud.team-mode #right { right: 10px; top: 10px; width: min(240px, 56vw); padding: 7px; --line-height: clamp(22px, 5vh, 32px); }
   #hud.team-mode #right h3 { margin: 0 0 5px; text-align: center; }
   #teams .squad-row { gap: 4px; padding: 0 5px 2px 2px; }
   #teams .squad-row small { display: none; }
@@ -88,7 +86,7 @@
 #hud.math-mode #title, #hud.math-mode #left h3 { letter-spacing: .08em; color: #c9edff; opacity: 1; }
 #hud.math-mode #timerBar { background: linear-gradient(90deg, #56a2ff, #6ef4ce); border-radius: inherit; }
 #hud.math-mode #timer.hot + #timerTrack #timerBar { background: #ff6472; }
-#hud.math-mode #left { width: clamp(300px, 25vw, 350px); padding: 12px; --row-step: clamp(34px, 5vh, 43px); }
+#hud.math-mode #left { width: clamp(312px, 26vw, 390px); padding: 12px; --row-step: clamp(34px, 5vh, 43px); }
 #hud.math-mode #left h3 { margin: 2px 0 10px 5px; }
 #hud.math-mode .row {
   height: var(--row-step); gap: 6px; white-space: nowrap; padding: 0 8px 3px 4px;
@@ -137,4 +135,72 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #hud.math-mode :is(.row, #podium) { transition: none; }
+}
+
+/* 팀 이름을 누르면 카메라, 오른쪽 버튼을 누르면 개인 기록. */
+#hud.team-mode[data-state="race"] #right {
+  overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; max-height: calc(100dvh - 130px);
+}
+#hud.team-mode.items[data-state="race"] #right { max-height: calc(100dvh - 116px - 19vh); }
+#hud.team-mode #teams { grid-template-columns: minmax(0,1fr); }
+.squad-group { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 4px; }
+.squad-group .squad-row { gap: 5px; padding-inline: 4px; }
+.squad-group .squad-row b { font-size: clamp(14px,1.3vw,19px); }
+.contrib-toggle {
+  cursor: pointer; border: 1px solid #bbdef544; color: #e0f6ff; background: #294568;
+  font: inherit; font-weight: 750; font-size: 12px; border-radius: 8px; padding: 0 6px;
+}
+.contrib-toggle::after { content: ' ▾'; }
+.contrib-toggle[aria-expanded="true"]::after { content: ' ▴'; }
+.contrib-toggle:is(:focus-visible,:hover,[aria-expanded="true"]) { background: #ffe19c; color: #0c1e40; }
+.contributions { grid-column: 1 / -1; background: #04132987; border-radius: 8px; margin-top: 3px; }
+.contribution { display: flex; gap: 5px; align-items: center; padding: 5px 8px; font-size: 13px; white-space: nowrap; }
+.contribution + .contribution { border-top: 1px solid #ffffff1c; }
+.contribution .nm { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.contribution .m { color: #ffde8d; font-weight: 850; }
+#hud .activity { display: block; font-size: 11px; font-weight: 600; color: #bfdeff; line-height: 1.15; }
+#hud .activity:empty, #hud .it:empty { display: none; }
+#hud .it { font-size: 13px; letter-spacing: -.1em; }
+#hud.math-mode .row .nm, #hud.math-mode #podium .squad-row strong { line-height: 1; }
+#hud .row .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#hud:not(.math-mode) .row .m { line-height: 1.1; white-space: pre; text-align: right; }
+#hud #lobby:not(.fold,.choosing,.away) { transform: translate(-50%, -50%); }
+#hud.math-mode .row .activity { overflow: hidden; text-overflow: ellipsis; }
+#hud.math-mode #podium .squad-row strong .activity { display:block; }
+#hud.math-mode #podium .squad-row:has(.activity) { min-height: 36px; }
+#hud #bottom #btnItems:disabled { cursor: default; opacity: .75; }
+#hud #bottom #btnFullscreen { color: #d2eeff; background: #153858; border: 1px solid #9ac9ff66; }
+#hud #bottom #btnFullscreen:hover { background: #28547c; }
+#fullscreenHint {
+  position: absolute; right: 0; bottom: calc(100% + 8px); padding: 12px; border-radius: 10px;
+  width: min(350px,90vw); background: #0a2346; color: white; white-space: normal; font-size: 14px;
+}
+#bottom:has(#fullscreenHint:not([hidden])) { z-index: 5; }
+#lbGift, #typingCounts strong { margin-top: 6px; font-size: 13px; font-weight: 700; color: #ffe39d; word-break: keep-all; }
+#hud #santaBanner { top: 166px; font-size: clamp(15px, 2vw, 30px); white-space: normal; word-break: keep-all; text-align: center; }
+#hud.team-mode #itemFeed { max-height: 19vh; overflow: hidden; }
+#hud #itemFeed .fi { flex: none; overflow-wrap: anywhere; }
+#hud #lobby #itemLegend.show {
+  position: static; transform: none; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 6px;
+  gap: 5px; margin-top: 10px; background: #0a193e80; box-shadow: none; border-radius: 12px;
+}
+#hud #lobby #itemLegend span { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; padding: 2px; min-width: 0; text-align: left; }
+#hud #lobby #itemLegend b { grid-row: span 2; font-size: 20px; }
+#hud #lobby #itemLegend i { opacity: .9; word-break: keep-all; }
+@media(max-width:910px), (max-height:540px) {
+  #hud.math-mode .row .activity { font-size: 10px; }
+  #hud.math-mode .row { padding-bottom: 0; }
+  #hud.math-mode #left { --row-step: clamp(26px,6vh,32px); }
+  #hud #itemLegend.show { display: grid; grid-template-columns: repeat(3,1fr); }
+  .contrib-toggle { padding-inline: 4px; }
+  .squad-group .squad-row .place { min-width: 43px; }
+  #hud #santaBanner { top: 130px; padding: 7px 14px; }
+}
+@media(max-width:800px) {
+  #hud #lobby #itemLegend.show { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #hud #lobby:not(.fold,.choosing) { max-height: calc(100dvh - 180px); top: calc(50% - 20px); transform: translate(-50%,-50%); }
+  #hud #bottom { bottom: 10px; }
+  #hud.team-mode.items[data-state="race"] #right { max-height: calc(100dvh - 144px - 19vh); }
+  #hud #itemFeed { bottom: 126px; width: 30vw; }
+  #hud #itemFeed .fi { padding: 4px 6px; font-size: 12px; }
 }

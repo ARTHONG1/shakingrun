@@ -93,7 +93,6 @@ const sledView = {
 function syncMode() {
   if (sim.teamMode) sleds ??= new TeamSleds(scene, sledView);
   runners.tags.visible = !sim.teamMode;
-  document.getElementById('btnItems').hidden = !!sim.math || !!sim.typing;
   itemHud.render();
 }
 const runners = new Runners(MAX_PLAYERS);
@@ -207,6 +206,36 @@ addEventListener('resize', measureDisplay);
 document.addEventListener('visibilitychange', () => quality.reset());
 resize();
 
+// 캔버스가 아니라 문서 전체를 전환한다. Esc 복귀도 같은 표시·해상도 경로를 쓴다.
+const fullscreen = document.getElementById('btnFullscreen');
+const fullscreenHint = document.getElementById('fullscreenHint');
+const inFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+let hintExpiry;
+function fullscreenChanged() {
+  const active = inFullscreen();
+  fullscreen.textContent = active ? '⛶ 창으로 돌아가기' : '⛶ 전체화면';
+  fullscreen.setAttribute('aria-pressed', String(active));
+  fullscreenHint.hidden = true;
+  measureDisplay();
+}
+function fullscreenFailed() {
+  fullscreenHint.textContent = '브라우저 메뉴에서 전체화면을 선택해 주세요. (Windows: F11 · Mac: ⌃⌘F)';
+  fullscreenHint.hidden = false;
+  clearTimeout(hintExpiry);
+  hintExpiry = setTimeout(() => { fullscreenHint.hidden = true; }, 6500);
+}
+for (const prefix of ['', 'webkit']) {
+  document.addEventListener(prefix + 'fullscreenchange', fullscreenChanged);
+  document.addEventListener(prefix + 'fullscreenerror', fullscreenFailed);
+}
+fullscreen.onclick = async () => {
+  const root = document.documentElement;
+  try {
+    if (inFullscreen()) await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+    else await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root);
+  } catch { fullscreenFailed(); }
+};
+
 // --- 이벤트 연결
 let lastState = sim.state, lastCount = -1, introTimer = 0, autoStart = true;
 director.onCut = () => audio.whoosh();
@@ -263,7 +292,7 @@ hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
 function toggleItems() {
-  if (sim.math || sim.typing || room?.choosing || sim.state === 'race') return;
+  if (room?.choosing || sim.state !== 'intro') return;
   if (room) room.setItems(!items.on); else items.setOn(!items.on);
   itemHud.render();
 }

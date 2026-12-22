@@ -1,18 +1,17 @@
-// 최대 40명일 때 서로 다른 두 팀 평균은 최소 1/(20×20)점 차. 표시에서만 반올림한다.
-export const typingScore = points => `${Math.round(points * 1000) / 1000}점`;
+export const typingScore = points => `${Math.floor(points)}점`;
 
 export function typingGap(sim) {
   const [first, second] = sim.teamMode ? sim.squads : sim.sorted;
   if (!second) return first ? typingScore(first.localSteps) : '';
-  const diff = first.localSteps - second.localSteps;
-  return diff ? `${sim.teamMode ? '평균 ' : ''}${typingScore(diff)} 차` : '공동 1위';
+  const diff = Math.floor(first.localSteps) - Math.floor(second.localSteps);
+  return diff ? `${typingScore(diff)} 차` : '공동 1위';
 }
 
 // 시상용 좌표만 계산한다. 선수 배열의 인덱스는 Runners의 옷·얼굴·이름과 일치해야 한다.
 export function awardLayout(sim) {
   const { players, teamMode } = sim;
   const list = teamMode ? sim.squads : sim.finalRanking || players;
-  const points = p => sim.typing ? p.localSteps : Math.floor(p.localSteps) + (!teamMode && sim.math ? p.stars || 0 : 0);
+  const points = p => Math.floor(p.localSteps) + (!teamMode && sim.math ? p.stars || 0 : 0);
   const entries = list.map(p => ({ p, points: points(p) })).sort((a, b) => b.points - a.points);
   const photo = !sim.typing && !entries[0]?.points;
   const byRank = new Map(), ranks = new Map();

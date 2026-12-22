@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-// 교사는 단일 파일, 학생은 수학 대화면에서만 3D 모듈을 지연 로드한다.
+// 교사는 단일 파일, 학생은 대화면에서만 3D 모듈을 지연 로드한다.
 const page = process.env.PAGE || 'index';
 export default defineConfig({
   base: './',

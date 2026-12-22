@@ -17,14 +17,22 @@ if ! "$PW" list 2>/dev/null | grep -A3 -- "$S" | grep -q "headed: true"; then
   "$PW" -s="$S" close >/dev/null 2>&1 || true
   "$PW" -s="$S" open --headed about:blank >/dev/null
 fi
-MODES=(solo team math mathteam)
+MODES=(solo team math mathteam typing)
 if [[ -n "$2" ]]; then MODES=("$2"); fi
 for MODE in "${MODES[@]}"; do
   TEAM=false; MATH=false
   [[ "$MODE" == *team ]] && TEAM=true
   [[ "$MODE" == math* ]] && MATH=true
   TMP=$(mktemp -t e2e)
-  sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" -e "s/const mathRace = false/const mathRace = $MATH/" test/e2e-phones.js > "$TMP"
+  if [[ "$MODE" == typing ]]; then
+    # 타자는 한 방에서 개인전 → 팀전으로 변경하며 기록 초기화까지 확인한다.
+    COUNT=3
+    if [[ "$1" == local ]]; then COUNT=40; fi
+    sed -e "s#const base='http://127.0.0.1:5498/', count=40;#const base='$BASE', count=$COUNT;#" \
+        -e "s/return results;/return '통과 타자 개인전·팀전 ' + JSON.stringify(results);/" test/e2e-typing.js > "$TMP"
+  else
+    sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" -e "s/const mathRace = false/const mathRace = $MATH/" test/e2e-phones.js > "$TMP"
+  fi
   OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
   rm -f "$TMP"
   print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'

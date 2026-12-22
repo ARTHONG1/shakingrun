@@ -35,7 +35,7 @@ export function createAdventure(ctx) {
   let active, plan, stats, played, nextHero, previous, tick, hush, miracle, localRound = 0;
   function schedule() {
     const kind = destination(menu.value,round() ?? localRound);
-    plan = showPlan(sim.duration,items.on && !sim.math && !sim.typing,kind);
+    plan = showPlan(sim.duration,items.on,kind);
   }
   function leave() {
     if (!active) return;

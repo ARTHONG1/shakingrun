@@ -147,7 +147,7 @@ export class Lobby {
     $('lbEdit').textContent = r.typing ? '급수·시간·팀 변경' : '모드 변경';
     $('lbChangeMode').hidden = !r.typing || !!r.order.length;
     $('typingNotice').hidden = !r.typing;
-    $('btnItems').hidden = r.choosing || !!r.math || !!r.typing;
+    $('btnItems').hidden = r.choosing;
     $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);
     const players = team ? [...this.sim.players].sort((a,b) => a.teamIdx - b.teamIdx) : this.sim.players;
     for (const p of players) {
@@ -160,15 +160,13 @@ export class Lobby {
       frag.append(d);
     }
     this.list.replaceChildren(frag);
-    $('typingCounts').hidden = !r.typing || !team;
-    if (r.typing && team) typingCounts(players, this.teams.slice(0, r.teams));
+    $('typingCounts').hidden = !team;
+    if (team) typingCounts(players, this.teams.slice(0, r.teams));
     $('lbCount').textContent = r.typing ? `${players.length} / ${MAX_PLAYERS}명` : `${players.length}명`;
-    $('lbHint').textContent = !players.length ? 'QR을 찍거나 방 번호를 입력해요' + (team ? ' · 입장할 때 팀을 선택해요' : r.typing ? ' · 별명은 자동으로 정해져요' : ' · 별명이나 번호로 입장해요')
+    const task = r.typing ? '한글 입력을 확인해요.' : r.math ? '보기에서 정답을 골라요.' : '두 손으로 가볍게 흔들어요.';
+    $('lbHint').textContent = !players.length ? 'QR 또는 방 번호로 입장 · 별명이나 번호 입력' + (team ? ' · 팀 선택' : '')
       : team && this.sim.squads.length < 2 ? '두 팀 이상 입장하면 출발할 수 있어요.'
-      : r.typing ? '한글 입력을 확인한 뒤 ▶ 출발 · ' + (team ? '팀원 1인당 평균 점수로 겨뤄요.' : '정확히 친 한 글자마다 1점이에요.')
-      : r.math ? '준비되면 ▶ 출발 · 흔들지 않고 휴대폰에서 정답을 골라요.'
-      : team ? '팀원별 아이템 효과까지 더해 팀 합계를 계산해요.'
-      : '준비되면 ▶ 출발 · 학생 입장 후에는 모드가 고정돼요.';
+      : `${task} ${team ? '팀원별 점수의 합계로 겨뤄요.' : '준비되면 ▶ 출발'}`;
     this.update(1);
   }
   update(dt) {

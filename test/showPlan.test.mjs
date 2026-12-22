@@ -31,13 +31,13 @@ test('출발·산타 비행부터 수령·결승은 보호한다',()=>{
 });
 
 test('정답만 합산 · 별과 팀 순위 제외 · 같은 학생 중복 방지',()=>{
-  const p = {id:1,localSteps:2,rank:5,stars:8,streak:2};
+  const p = {id:1,raw:2,localSteps:6,rank:5,stars:8,streak:2};
   const sim = {math:true,teamMode:true,duration:30,players:[p],stateTime:1};
   const a = new Achievements(sim);
   a.update(sim);
   assert.equal(a.total,2);
   assert.ok(!a.achieved);
-  sim.stateTime = 2; p.rank = 1; p.localSteps++;
+  sim.stateTime = 2; p.rank = 1; p.raw++; p.localSteps++;
   a.update(sim);
   assert.equal(a.reason(sim,p),'');
   assert.equal(a.achieved,true);

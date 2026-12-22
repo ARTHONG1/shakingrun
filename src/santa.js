@@ -333,7 +333,7 @@ export class ItemFX {
     } else if (ev.type === 'use') {
       const p = this.byId(ev.id); if (!p) return;
       const it = ITEMS[ev.item];
-      const label = { [SLEIGH]: '🦌 썰매 ×2', [COOKIE]: '🍪 +15', [SNOWBALL]: '❄️ 슝!', [BLIZZARD]: '🌨️ 눈보라!', [SHIELD]: '🍬 방패', [STAR]: '⭐ 무적!' }[ev.item];
+      const label = { [SLEIGH]: '🦌 썰매 ×2', [COOKIE]: this.sim.math ? '🍪 +1점' : this.sim.typing ? '🍪 +5점' : '🍪 +15', [SNOWBALL]: '❄️ 슝!', [BLIZZARD]: '🌨️ 눈보라!', [SHIELD]: '🍬 방패', [STAR]: '⭐ 무적!' }[ev.item];
       this.popups.show(p, label, it.c);
       this.onUse?.(ev.item);
       this.sparks.burst(p.x, p.y + 1.2, p.z, c(ev.item), ev.item === COOKIE ? 40 : 26, 4, 0.55, 4);

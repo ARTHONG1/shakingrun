@@ -1,6 +1,7 @@
 // 수학 레이스: 채점·진도는 STATE만 믿고, 방금 누른 문제는 피드백이 끝날 때까지 화면에 남긴다.
 import { question } from './math.js';
 import * as P from './net/proto.js';
+import { contribution } from './chaseState.js';
 
 const $ = id => document.getElementById(id);
 function text(id, value) {
@@ -27,7 +28,7 @@ function chime(ok, star) {
   } catch {}
 }
 
-export function mathPhone(online, publish) {
+export function mathPhone(online, publish, multiplier = () => 1) {
   const panel = $('mathPhone'), choices = $('mathChoices'), buttons = [...choices.children];
   let state, card, pending, starUntil = 0, until = 0, timeout, endAt = 0;
 
@@ -66,7 +67,14 @@ export function mathPhone(online, publish) {
       if (until > now) timeout = setTimeout(tick, Math.ceil(until - now));
     }
     if (m.st === 2 && (state?.st !== 2 || m.tleft !== state.tleft)) endAt = now + m.tleft * 1000;
-    if (state?.mine && mine?.stars > state.mine.stars && m.st === 2) {
+    // 버튼을 누른 직후에는 현재 배율로 피드백하고, 판정이 오면 반점까지 교사 값으로 바로잡는다.
+    const prev = state?.mine;
+    if (prev && mine?.raw > prev.raw && m.st === 2 && panel.dataset.feedback === 'correct') {
+      const base = p => contribution(p) + (p.half ? .5 : 0) - p.stars;
+      const gained = base(mine) - base(prev);
+      text('mathFeedback', `정답! +${gained}점` + (mine.stars > prev.stars ? ' · 황금별 +1점!' : ''));
+    }
+    if (prev && mine?.stars > prev.stars && m.st === 2) {
       starUntil = now + 1800;
       chime(true, true);
     }
@@ -102,7 +110,7 @@ export function mathPhone(online, publish) {
     buttons[card.correct].className = 'right';
     if (!ok) buttons[i].className = 'wrong';
     panel.dataset.feedback = ok ? 'correct' : 'wrong';
-    text('mathFeedback', ok ? '정답! 가속 +1점' : `정답은 ${card.choices[card.correct]}`);
+    text('mathFeedback', ok ? `정답! +${multiplier()}점` : `정답은 ${card.choices[card.correct]}`);
     publish(pending.bytes);
     if (!ok || (mine.streak + 1) % 3) chime(ok);
   }
@@ -125,12 +133,11 @@ export function mathPhone(online, publish) {
     $('bar').firstChild.style.transform = `scaleX(${left / config.duration})`;
     const star = st === 2 && now < starUntil;
     panel.dataset.star = star ? 'on' : 'off';
-    if (star && !pending && mine.streak % 3 === 0 && panel.dataset.feedback === 'correct') text('mathFeedback', '정답 +1점 · 황금별 +1점!');
     if (pending && connected && st === 2 && now - pending.sent >= 500) {
       pending.sent = now;
       publish(pending.bytes);
     }
-    if (card && (now < until || (pending && st === 2))) return;
+    if (card && st === 2 && mine && (now < until || pending)) return;
     if (mine && st === 2 && now >= until) {
       if (card?.seq !== mine.seq) showQuestion(state);
       const enabled = connected && left > 0;
@@ -149,7 +156,7 @@ export function mathPhone(online, publish) {
       : st === 0 ? '출발을 기다려요!' : st === 1 ? `준비! ${Math.max(1, Math.ceil(tleft - 1))}`
       : st === 2 ? '다음 문제 준비 중…' : '경기 끝! 수고했어요';
     text('mathStatus', status);
-    text('mathFeedback', !mine ? '' : st === 3 ? `${mine.raw}개 정답 + 황금별 ${mine.stars}개 = ${mine.raw + mine.stars}점` : '정답은 가속! 3연속마다 황금별 +1점');
+    text('mathFeedback', !mine ? '' : st === 3 ? `정답 ${mine.raw}개 · 황금별 ${mine.stars}개 · 내 ${contribution(mine)}점` : '정답은 가속! 3연속마다 황금별 +1점');
   }
   return { stale, receive, tick, reset };
 }

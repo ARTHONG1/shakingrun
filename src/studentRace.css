@@ -1,0 +1,164 @@
+/* 입력과 트랙은 같은 가시 영역을 사용한다. 키보드가 열리면 두 열이 함께 줄어든다. */
+body:is(.racingView, :has(#vPlay.typing.on)) { min-height: 100dvh; overflow: hidden; }
+body:is(.racingView, :has(#vPlay.typing.on)) main {
+  --edge: clamp(5px, 1.2vmin, 18px);
+  position: fixed; inset: var(--tp-y, 0px) 0 auto; height: var(--tp-h, 100dvh); min-height: 0;
+  padding: max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+    max(var(--edge), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+  container: play / size;
+}
+.racingView main {
+  display: grid; grid-template-columns: minmax(0, 1fr) max(94px, 30%); grid-template-rows: minmax(0, 1fr);
+  gap: var(--edge); align-items: stretch;
+}
+.wideRace main { grid-template-columns: 35fr 65fr; }
+.wideRace main:has(.math) { grid-template-columns: 45fr 55fr; }
+.wideRace main:has(.typing) { grid-template-columns: 60fr 40fr; }
+.racingView #vPlay.on, #vPlay.typing.on {
+  width: 100%; height: 100%; min-height: 0; border-radius: clamp(14px, 2.5vmin, 28px);
+  overflow: auto; overscroll-behavior: contain;
+}
+#netT, #me, #tpName { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#bChase { flex: none; margin-left: auto; border: 1px solid #81c4ff80; color: #cff2ff; background: #254f87; box-shadow: none; }
+#bChase:not([hidden]) + #bLeave { margin-left: 0; }
+.racingView #net { font-size: 13px; gap: 6px; }
+.racingView #net button { padding: 8px 10px; font-size: 13px; border-radius: 12px; }
+.racingView #vPlay:not(.math,.typing) { justify-content: safe center; gap: clamp(6px, 2.2dvh, 25px); }
+.racingView #vPlay:not(.math,.typing) #big { font-size: clamp(52px, min(17vw, 14dvh), 148px); }
+.racingView #bar { flex: none; }
+@media (max-width: 550px), (max-height: 510px) {
+  .racingView #net { gap: 4px; font-size: 12px; }
+  .racingView #net button { padding: 6px; font-size: 12px; }
+  .racingView #vPlay:not(.math,.typing) { padding: 10px 8px; }
+  .racingView #me, .racingView #rank { font-size: 16px; }
+  .racingView #team { padding: 3px 7px; font-size: 13px; }
+  .racingView #teamTotal { padding: 6px 2px; font-size: 16px; }
+  #ownLabel { font-size: 14px; margin: 0; }
+  #bMotion { font-size: 16px; padding: 12px 5px; }
+}
+@media (max-height: 400px) {
+  .racingView #vPlay:not(.math,.typing) { gap: 4px; padding-block: 4px 9px; }
+  .racingView #player { padding: 0; border: 0; }
+  .racingView #msg { font-size: 16px; }
+  .racingView #vPlay:not(.math,.typing) #big { font-size: 40px; }
+  .racingView #teamTotal { padding: 0; }
+  #bMotion { padding-block: 7px; }
+}
+
+/* 상하 정보는 캔버스 위에, 선물과 효과는 트랙 밖에 배치해 내 선수를 가리지 않는다. */
+#chase:not([hidden]) {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0;
+  container: race / size; isolation: isolate; border: 1px solid #daeeff9e; border-radius: clamp(14px, 2.5vmin, 28px);
+  overflow: hidden; background: linear-gradient(#234379, #0a1c40); box-shadow: 0 12px 30px #06153755;
+  font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none;
+}
+#chaseTrack { position: relative; container: track / size; pointer-events: none; overflow: hidden; }
+#chaseScene, #chaseSimple, #chase canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#chaseTop, #chaseBottom {
+  position: absolute; inset-inline: clamp(6px, 2.4cqw, 20px); display: flex; align-items: center; gap: 10px;
+  justify-content: space-between; font-weight: 800; color: white; text-shadow: 0 1px 3px #0006;
+}
+#chaseTop { top: clamp(6px, 2.4cqw, 20px); }
+#chaseTop > *, #chaseBottom { background: #091d42e6; border: 1px solid #c5e7ff66; border-radius: 16px; padding: 8px 12px; }
+#chaseName { font-size: clamp(14px, 3cqw, 20px); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#chaseName::before { content: ''; display: inline-block; vertical-align: middle; width: .7em; height: .7em; border-radius: 50%;
+  margin-right: 7px; background: var(--jersey); border: 2px solid white; }
+#chaseMode { font-size: 14px; flex: none; color: #d5f2ff; }
+#chaseBottom { bottom: clamp(6px, 2.4cqw, 20px); font-size: clamp(14px, 2.6cqw, 19px); }
+#chaseRank { font-size: 1.36em; color: #ffdf76; }
+#chaseGap { color: #d5f2ff; }
+#chaseScore { font-size: 1.17em; }
+#toast {
+  position: absolute; left: 50%; top: 23%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .18s;
+  width: max-content; max-width: 96%; padding: 8px 12px; border-radius: 14px; font-size: clamp(13px, 3cqw, 24px);
+  font-weight: 900; color: #16284d; background: #fff1c7; border: 2px solid #ffce59; box-shadow: 0 4px 12px #091e4366;
+}
+#toast.show { opacity: 1; }
+.frost #chaseTrack::after { content: ''; position: absolute; inset: 0; animation: frost .6s; }
+@keyframes frost { 35% { box-shadow: inset 0 0 70px 10px #bfe8ff; } }
+@container track (width < 340px) {
+  #chaseTop { display: none; }
+  #chaseBottom { inset: auto 3px 4px; gap: 2px; flex-wrap: wrap; justify-content: space-evenly;
+    font-size: 12px; padding: 4px 1px; border-radius: 10px; }
+  #chaseRank { font-size: 14px; } #chaseScore { font-size: 13px; }
+  #chaseGap { order: 1; width: 100%; font-size: 11px; }
+  #toast { top: 4px; transform: translateX(-50%); font-size: 12px; border-radius: 9px; padding: 5px 2px; }
+}
+@container track (height < 330px) {
+  #chaseTop, #chaseGap { display: none; }
+  #chaseBottom { justify-content: center; gap: 4px; padding-block: 2px; }
+  #toast { top: 0; transform: translateX(-50%); }
+}
+@container track (height < 180px) {
+  #chaseBottom { display: none; }
+}
+
+/* 선물 칸은 빈손·보유·요청 중 모두 오른쪽 하단의 같은 터치 영역을 사용한다. */
+#itemDock, #bItem { display: none; }
+.itemsOn #itemDock { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 10px 13px; }
+#bItem.show {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'icon name tap' 'icon effect tap';
+  align-items: center; align-content: center; gap: 2px 10px; width: min(100%, 420px); min-height: 74px;
+  padding: 9px 12px; border: 2px solid var(--c, #a2c6ff); border-radius: 16px; text-align: left; line-height: 1.25;
+  background: linear-gradient(120deg, #243f71, #13284e); color: white; box-shadow: inset 0 1px #ffffff3d, 0 4px #050e24;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+}
+#bItem > span { min-width: 0; }
+#bItem .e { grid-area: icon; font-size: 36px; line-height: 1.1; }
+#bItem .n { grid-area: name; font-size: 18px; font-weight: 900; }
+#bItem .d { grid-area: effect; font-size: 14px; color: #dcedff; font-weight: 700; }
+#bItem .tap { grid-area: tap; padding: 9px 10px; max-width: 7.5em; font-size: 15px; text-align: center;
+  background: #ffe082; color: #352408; border-radius: 10px; box-shadow: 0 3px #e69d44; }
+#bItem :empty { display: none; }
+#bItem:disabled { cursor: default; opacity: 1; -webkit-text-fill-color: currentColor; }
+#bItem.empty { border-style: dashed; color: #deecff; }
+#bItem.empty .n { grid-row: 1 / -1; }
+#bItem.pending .n { color: #ffe082; }
+#bItem.new { animation: unwrap .36s ease-out; }
+#bItem:enabled:active { transform: translateY(2px); box-shadow: none; }
+#bItem:disabled:active { transform: none; }
+@keyframes unwrap { from { transform: scale(.94); filter: brightness(1.7); } }
+#fx { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; flex: 1; }
+#fx span { padding: 4px 8px; border-radius: 99px; font-size: 14px; font-weight: 850; color: #112447; background: #fff; }
+#fx .slow { background: #96d6ff; } #fx .boost { background: #ffad93; }
+#fx .star { background: #ffdf82; } #fx .shield { background: #ffb4d0; }
+@container race (width < 560px) {
+  .itemsOn #itemDock { flex-direction: column; gap: 5px; padding: 6px 6px 10px; }
+  #fx { flex: none; }
+  #fx span { font-size: 12px; }
+  #bItem.show { width: 100%; gap: 2px 6px; padding: 7px; min-height: 66px; }
+  #bItem .e { font-size: 30px; }
+  #bItem .n { font-size: 16px; }
+  #bItem .d, #bItem .tap { font-size: 13px; }
+}
+@container race (width < 285px) {
+  .itemsOn #itemDock { padding: 4px 3px 8px; gap: 3px; }
+  #fx { gap: 2px; }
+  #fx span { padding: 2px 4px; font-size: 11px; }
+  #bItem.show { grid-template-columns: 1fr; grid-template-areas: 'icon' 'name' 'effect' 'tap'; gap: 4px;
+    justify-items: center; text-align: center; border-radius: 12px; padding: 7px 2px; min-height: 70px; }
+  #bItem.empty .n { grid-row: 2; }
+  #bItem .e { font-size: 26px; }
+  #bItem .n { font-size: clamp(13px, 12cqw, 16px); }
+  #bItem .d { font-size: 12px; }
+  #bItem .tap { font-size: 12px; padding: 5px 3px; max-width: 100%; width: 100%; }
+}
+@container race (height < 390px) and (width < 285px) {
+  #bItem.show { min-height: 50px; padding: 3px 1px; gap: 2px; }
+  #bItem .e { font-size: 19px; } #bItem .n { font-size: 12px; }
+  #bItem .d, #bItem .tap { font-size: 11px; }
+  #bItem .tap { padding: 2px; box-shadow: none; }
+}
+@container race (height < 270px) and (width >= 285px) {
+  #bItem.show { min-height: 48px; }
+  #bItem .n { font-size: 14px; }
+  #bItem .d { font-size: 12px; }
+  #bItem .e { font-size: 17px; }
+}
+@container race (height < 270px) and (width < 285px) {
+  #bItem.show { gap: 1px; min-height: 48px; grid-template-columns: auto 1fr; grid-template-areas: 'icon name' 'effect effect' 'tap tap'; }
+  #bItem.empty .n { grid-row: 1; }
+  #bItem .e { font-size: 16px; }
+  #bItem .n { font-size: 11px; }
+  #bItem .tap { padding-block: 1px; }
+}

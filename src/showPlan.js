@@ -38,7 +38,7 @@ export function showPlan(duration, items, kind) {
 }
 
 // 합산은 표시용. 수학 별 보너스와 팀 점수는 더하지 않는다.
-const score = p => Math.floor(p.localSteps);
+const score = (sim,p) => sim.math && p.raw != null ? p.raw : Math.floor(p.localSteps);
 export class Achievements {
   constructor(sim) {
     this.goal = Math.max(1,sim.players.length) * Math.ceil(sim.duration * (sim.math ? .1 : 1.18));
@@ -51,7 +51,7 @@ export class Achievements {
     const t = sim.stateTime;
     this.total = 0;
     for (const p of sim.players) {
-      const n = score(p);
+      const n = score(sim,p);
       this.total += n;
       if (t < this.next) continue;
       const h = this.history.get(p.id) ?? [];
@@ -63,12 +63,12 @@ export class Achievements {
     if (this.total >= this.goal) this.achieved = true;
   }
   reason(sim,p) {
-    if (this.shown.has(p.id) || !score(p)) return '';
+    if (this.shown.has(p.id) || !score(sim,p)) return '';
     if (sim.typing) return p.streak >= 5 ? `${p.streak}연속 성공` : '';
     if (sim.math && p.streak >= 3) return `${p.streak}연속 정답`;
     const h = this.history.get(p.id);
     if (!h?.length) return '';
-    if (!sim.teamMode && h.some(s => s.t >= 1 && s.n < score(p) && s.rank-p.rank >= 3)) return '세 계단 이상 추월';
+    if (!sim.teamMode && h.some(s => s.t >= 1 && s.n < score(sim,p) && s.rank-p.rank >= 3)) return '세 계단 이상 추월';
     if (h.length >= 5 && h.slice(-4).every((s,i) => s.n > h[h.length-5+i].n)) return sim.math ? '꾸준한 정답 행진' : '멈추지 않는 질주';
     return '';
   }

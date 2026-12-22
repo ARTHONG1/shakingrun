@@ -3,11 +3,13 @@ import { SLEIGH, COOKIE, STAR, ITEMS } from './items.js';
 // 경기 시계 기준 10Hz. 같은 시각을 고른 여러 후보가 프레임을 함께 소유한다.
 const HISTORY = 61, SHOT = 21, EPS = 1e-6;
 const fields = ['x', 'y', 'z', 'yaw', 'phase', 'speed', 'dist', 'lat', 'vel',
-  'glow', 'boost', 'starTime', 'steps', 'localSteps', 'stars', 'streak', 'rank'];
+  'glow', 'boost', 'starTime', 'steps', 'localSteps', 'stars', 'streak', 'rank', 'raw'];
 const SPEED = fields.indexOf('speed'), DIST = fields.indexOf('dist'), GLOW = fields.indexOf('glow');
 const STEPS = fields.indexOf('steps'), SCORE = fields.indexOf('localSteps');
+const RAW = fields.indexOf('raw');
 const STARS = fields.indexOf('stars'), STREAK = fields.indexOf('streak');
-const POSE = fields.length, ITEM = POSE + 1, ORDER = ITEM + 1, STRIDE = ORDER + 1;
+const POSE = fields.length, ITEM = POSE + 1, ORDER = ITEM + 1;
+export const STRIDE = ORDER + 1;
 const poses = ['run', 'ready', 'idle', 'win'];
 
 function emptyCut() {
@@ -63,7 +65,7 @@ function rate(tape, who, end, out) {
         points = wings ? 160 : 110; text = wings ? '날개 각성' : '금빛 궤적';
       } else if (tape.math && d[p + STARS] > prev[p + STARS]) {
         points = 140; text = '황금별 획득';
-      } else if (tape.math && d[p + SCORE] > prev[p + SCORE]) {
+      } else if (tape.math && d[p + RAW] > prev[p + RAW]) {
         const streak = d[p + STREAK];
         points = streak >= 2 ? 100 + Math.min(streak, 20) : 80;
         text = streak >= 2 ? '연속 정답' : '정답 가속';
@@ -173,7 +175,7 @@ class Tape {
     let gap = prev && time - prev.time > .25;
     for (let i = 0; i < this.actors.length; i++) {
       const p = this.actors[i], k = i * STRIDE;
-      for (let j = 0; j < fields.length; j++) data[k + j] = p[fields[j]] ?? 0;
+      for (let j = 0; j < fields.length; j++) data[k + j] = p[fields[j]] ?? (j === RAW ? p.localSteps ?? 0 : 0);
       data[k + POSE] = Math.max(0, poses.indexOf(p.pose));
       data[k + ITEM] = this.pending[i] || 0;
       if (i >= this.players.length) data[k + ORDER] = this.sim.squads.indexOf(p);

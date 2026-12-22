@@ -147,7 +147,7 @@ test('팀 아이템: 개인별 보정·중복 차단·순위 방송·교사 복�
   s.startCountdown(); advance(12000);
   assert.ok(s.players.every(p => r.items.held(p.id)));
   assert.deepEqual(s.sorted.map(p => p.id),[2,4,1,3]); // 공동 1등도 팀끼리 묶인다.
-  const use = (id,item) => { r.items.s(id).it = item; r.recv(P.use(id,r.round,item,17)); };
+  const use = (id,item) => { r.items.s(id).it = item; r.recv(P.use(id,r.round,item,17,r.items.s(id).gift)); };
   use(1,SLEIGH); use(3,COOKIE); use(2,SHIELD); use(4,BLIZZARD);
   r.recv(P.use(3,r.round,COOKIE,17)); // 같은 사용 패킷이 두 번 와도 +15 한 번
   for (const id of [1,2,3,4]) r.recv(P.steps(id,r.round,3,17));
@@ -176,7 +176,7 @@ test('팀 아이템: 개인별 보정·중복 차단·순위 방송·교사 복�
   const step = (id,n) => restored.recv(P.steps(id,restored.round,n,17));
   step(3,3); step(3,4); step(3,4);
   assert.equal(restored.simP(3).localSteps,17);
-  restored.recv(P.use(3,restored.round,STAR,17)); step(3,6);
+  restored.recv(P.use(3,restored.round,STAR,17,restored.items.s(3).gift)); step(3,6);
   assert.equal(restored.simP(3).localSteps,20);
   fresh.update(5); items.update();
   assert.equal(fresh.fever,false); assert.equal(items.mult(1),1); assert.equal(items.mult(3),1);
@@ -188,15 +188,15 @@ test('팀 아이템: 개인별 보정·중복 차단·순위 방송·교사 복�
   restored.link.stop();
 });
 
-test('팀 아이템 설정: 개인전과 공유, 수학·타자는 항상 비활성, 끈 상태 복구', t => {
+test('팀 아이템 설정: 개인전 및 수학·타자와 공유, 끈 상태 복구', t => {
   const {teacher:r} = classroom(t,true);
   assert.ok(r.setTeams(2)); r.setItems(false);
   assert.ok(r.setTeams(1)); assert.equal(r.items.on,false);
   r.setItems(true); assert.ok(r.setTeams(3)); assert.equal(r.items.on,true);
   r.items.s(1).it = STAR;
   assert.ok(r.setTeams(2,{grade:2,topics:[12],tables:[6],level:1,duration:60}));
-  r.setItems(true); assert.equal(r.items.on,false);
-  assert.ok(r.setTeams(2,null,30,{grade:1})); r.setItems(true); assert.equal(r.items.on,false);
+  r.setItems(true); assert.equal(r.items.on,true);
+  assert.ok(r.setTeams(2,null,30,{grade:1})); r.setItems(true); assert.equal(r.items.on,true);
   assert.ok(r.setTeams(2)); assert.equal(r.items.on,true); assert.equal(r.items.held(1),0);
   r.setItems(false); r.link.stop();
   const sim = new RaceSim(new Track(),()=>0);
@@ -457,4 +457,32 @@ test('노트북 수학: 전원 점수와 황금별로 순위를 정하고 근처
   assert.deepEqual([team.rank,team.own.points,team.rows[0].points,team.gap],[7,86,115,29]);
   assert.equal(nearby(team,new Map(),false).length,3);
   assert.equal(nearby(team,new Map(),true).length,2);
+});
+
+test('수학 아이템: 실제 정답과 황금별 고정, 감속 반점 누적과 쿠키, 복구', t => {
+  const {teacher:r,sim,advance} = classroom(t,true);
+  const cfg = {grade:2,topics:[12],tables:[6],level:1,duration:60};
+  assert.ok(r.setTeams(2,cfg));
+  for (const id of [1,2,3]) r.recv(P.hello(id,id===3?1:0,'눈'+id,17));
+  sim.startCountdown(); advance(19500);
+  const use = (id,item) => {
+    assert.ok(r.items.held(id));
+    r.items.s(id).it = item;
+    r.recv(P.use(id,r.round,item,17,r.items.s(id).gift)); r.recv(P.use(id,r.round,item,17,r.items.s(id).gift));
+  };
+  use(1,COOKIE); use(2,SLEIGH); use(3,BLIZZARD);
+  for (let i=0;i<3;i++) {
+    for (const {id,quiz:q} of r.players.values()) r.recv(P.answer(id,r.round,q.seq,question(cfg,q.seed).correct,17));
+    advance(500);
+  }
+  assert.deepEqual(sim.players.map(p=>[p.raw,p.stars,p.localSteps,p.steps]),[[3,1,2.5,3],[3,1,3,4],[3,1,3,4]]);
+  let state;
+  r.link.publish=(_,b)=>{ if(b[0]===10) state=P.decode(b); };
+  r.broadcast(); r.save();
+  assert.deepEqual(state.list.map(p=>[p.raw,p.score,!!p.half]),[[3,3,true],[3,4,false],[3,4,false]]);
+  const fresh = new RaceSim(new Track(),()=>0);
+  const restored = new Room(fresh,{items:new Items(fresh),session:{...savedRoom(),resume:true}});
+  assert.equal(restored.items.on,true); assert.equal(restored.simP(1).raw,3);
+  assert.deepEqual(fresh.squads.map(g=>g.localSteps),[7,4]);
+  restored.link.stop(); r.link.stop();
 });

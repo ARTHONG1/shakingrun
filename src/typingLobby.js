@@ -48,7 +48,7 @@ export function setupTyping(config, teams, editing, apply, back) {
   function summary() {
     const n = +teamCount.value;
     $('typingStatus').textContent = `한글 ${grade}급 · ${n > 1 ? `${n}팀` : '개인전'} · ${durationLabel(seconds)}`;
-    $('typingRule').textContent = (n > 1 ? '출발할 때의 팀원 1인당 평균 점수로 겨뤄요.' : '모두 같은 순서로 나온 글을 따라 쳐요.')
+    $('typingRule').textContent = (n > 1 ? '팀원별 누적 점수의 합계로 겨뤄요.' : '모두 같은 순서로 나온 글을 따라 쳐요.')
       + (editing && n !== teams ? ' 팀을 새로 나눠요.' : ' 같은 종류의 키보드를 권장해요.');
   }
   selectTime(seconds);
@@ -74,4 +74,9 @@ export function typingCounts(players, teams) {
     chip.textContent = `${label} ${counts[i]}명`;
     return chip;
   }));
+  if (new Set(counts).size > 1) {
+    const note = document.createElement('strong');
+    note.textContent = '팀별 인원이 달라요. 인원수와 관계없이 점수를 합산해요.';
+    el.append(note);
+  }
 }

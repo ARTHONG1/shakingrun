@@ -3,39 +3,35 @@ import { TypingRound } from './typing.js';
 import { Typewriter } from './typewriter.js';
 import { typingProgress } from './net/proto.js';
 import { clockText } from './timing.js';
+import { contribution, standings } from './chaseState.js';
 
 const $ = id => document.getElementById(id);
 const now = () => performance.now();
 function text(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
-function standing({teams,list}, mine) {
-  const groups = new Map();
-  for (const p of list) {
-    const id = teams > 1 ? p.team : p.id;
-    const g = groups.get(id) ?? {sum:0, count:0};
-    g.sum += p.raw; g.count++; groups.set(id, g);
-  }
-  const mean = g => g.sum / g.count;
-  const score = mean(groups.get(teams > 1 ? mine.team : mine.id));
-  const values = [...groups.values()].map(mean);
-  return (teams > 1 ? '팀 ' : '') + (values.filter(v=>v===score).length > 1 ? '공동 ' : '') + (1+values.filter(v=>v>score).length) + '등';
-}
 
 export function typingPhone(me, online, send) {
   const input = $('tpInput'), prompt = $('tpPrompt'), hint = $('tpHint');
   const machine = new Typewriter($('tpMachine'));
+  // 버튼을 탭해도 포커스를 옮기지 않는다. blur 후 다시 focus하면 한글 조합이 확정된다.
+  function keepInput(e) {
+    if (document.activeElement === input && e.target.closest?.('#bItem,#bChase,#tpSound,#tpMachine,#tpSubmit')) e.preventDefault();
+  }
+  document.addEventListener('pointerdown',keepInput,true);
+  document.addEventListener('mousedown',keepInput,true);
   let st = -1, round = -1, grade, game, deadline, admitted = false, muted = false;
   let composing = false, struck = false, seq = 0, ack = 0, sentAt = -Infinity;
-  let progress = [0,0,0];
+  let progress = [0,0,0], remaining = 0;
   const left = () => Math.max(0,(deadline-now())/1000);
   const playable = () => admitted && (st === 0 || (st === 2 && left()>0 && online()));
   const focus = () => { if (playable()) input.focus({preventScroll:true}); };
   function fit() {
     const viewport = window.visualViewport;
     const panel = $('vPlay'), h = viewport?.height ?? window.innerHeight;
-    panel.style.setProperty('--tp-h', `${h}px`);
-    panel.style.setProperty('--tp-y', `${viewport?.offsetTop || 0}px`);
+    // 경주와 아이템도 입력 영역과 같은 가시 영역을 사용한다.
+    document.body.style.setProperty('--tp-h', `${h}px`);
+    document.body.style.setProperty('--tp-y', `${viewport?.offsetTop || 0}px`);
     panel.classList.toggle('compact', h < 610);
   }
   window.visualViewport?.addEventListener('resize',fit);
@@ -59,8 +55,8 @@ export function typingPhone(me, online, send) {
   function message(value, error = false) {
     text('tpHint',value); hint.classList.toggle('error', error);
   }
-  function stats(score, streak) {
-    text('tpScore',`${score}점`);
+  function stats(raw, streak) {
+    text('tpActual',`정확히 친 글자 ${raw}`);
     text('tpCombo', st===3 ? `최장 ${streak}연속` : `${streak>=5?'날개 ':streak>=3?'황금 ':''}${streak}연속`);
     $('tpCombo').classList.toggle('gold', streak>=3);
   }
@@ -159,21 +155,31 @@ export function typingPhone(me, online, send) {
     if (st!==2) return;
     text('tpTimer',clockText(Math.ceil(left())));
     $('tpTimer').classList.toggle('sprint',left()<=5);
-    input.readOnly = !playable(); $('tpSubmit').disabled = input.readOnly;
+    const locked = !playable();
+    if (input.readOnly !== locked) input.readOnly = locked;
+    $('tpSubmit').disabled = locked;
     flush();
   }
   function stale(m, mine) {
     if (round===-1) return false;
     if (round!==m.round) return ((m.round-round+256)%256)>127;
-    return m.st<st || (m.st===2 && st===2 && mine && mine.seq<ack);
+    return m.st<st || (m.st===2 && st===2 && mine && (mine.seq<ack || (mine.seq===ack && m.tleft>remaining)));
   }
   function receive(m,mine) {
     const changed = m.round!==round || st!==m.st || grade!==m.typing.grade || admitted!==!!mine;
     grade=m.typing.grade; round=m.round; st=m.st; admitted=!!mine;
-    deadline = now()+m.tleft*1000;
+    remaining = m.tleft;
+    deadline = now()+remaining*1000;
     text('tpName', me.name + (m.teams>1 ? ` · ${me.team+1}팀` : ''));
     text('tpGrade',`타자 대결 · ${grade}급`);
-    text('tpRank',mine && st>=2 ? standing(m,mine) : '');
+    // 입력한 글자·연속 성공은 즉시, 아이템이 반영된 점수·합계·순위는 교사 판정으로만 갱신한다.
+    if (mine && st>=2) {
+      const {team,own,tied,rank} = standings(m,mine);
+      text('tpRank',`${team?'팀 ':''}${tied?'공동 ':''}${rank}등`);
+      text('tpScore',`내 ${contribution(mine)}점${team ? ` · 팀 ${own.points}점` : ''}`);
+    } else {
+      text('tpRank',''); text('tpScore',mine ? '내 0점' : '');
+    }
     if (changed) {
       if (composing) input.blur();
       clearLine(); game=null; seq=ack=0; progress=[0,0,0]; me.raw=0;
@@ -192,17 +198,21 @@ export function typingPhone(me, online, send) {
     if (mine && st===2) ack = Math.max(ack,mine.seq);
     if (mine && st===3) {
       me.raw=mine.raw; stats(mine.raw,mine.best);
-      text('tpNext', `${$('tpRank').textContent}  ·  내 점수 ${mine.raw}점  ·  최장 ${mine.best}연속`);
+      text('tpNext', `${$('tpRank').textContent} · ${$('tpScore').textContent}`);
     }
     tick();
   }
   function destroy() {
     admitted = false; game = null; clearLine(); machine.destroy();
+    document.removeEventListener('pointerdown',keepInput,true);
+    document.removeEventListener('mousedown',keepInput,true);
+    document.body.style.removeProperty('--tp-h'); document.body.style.removeProperty('--tp-y');
+    $('vPlay').classList.remove('compact');
     window.visualViewport?.removeEventListener('resize',fit);
     window.visualViewport?.removeEventListener('scroll',fit);
     for (const k of ['compositionstart','compositionend','paste','drop','beforeinput','keydown','keyup','input','pointerdown']) input['on'+k]=null;
     $('tpSound').onclick = $('tpMachine').onclick = $('tpSubmit').onclick = $('tpSubmit').onpointerdown = null;
-    for (const id of ['tpName','tpRank','tpGrade','tpScore','tpCombo','tpTimer','tpPrompt','tpNext','tpHint']) text(id,'');
+    for (const id of ['tpName','tpRank','tpGrade','tpScore','tpActual','tpCombo','tpTimer','tpPrompt','tpNext','tpHint']) text(id,'');
   }
   return {receive, tick, stale, destroy, unlock:()=>machine.unlock()};
 }

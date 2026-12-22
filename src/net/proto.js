@@ -46,14 +46,20 @@ export function steps(id, round, raw, tag) {
   return tagged(b, tag);
 }
 export function bye(id, tag) { const b = new Uint8Array(5); b[0] = 3; new DataView(b.buffer).setUint32(1, id, true); return tagged(b, tag); }
-export function use(id, round, item, tag) { const b = new Uint8Array(7); b[0] = 4; new DataView(b.buffer).setUint32(1, id, true); b[5] = round; b[6] = item; return tagged(b, tag); }
+// 한 판 최대 19회 지급. 상위 5비트는 선물 차수(구형 0), 하위 3비트는 종류.
+export function use(id, round, item, tag, gift = 0) {
+  const b = new Uint8Array(7);
+  b[0] = 4; new DataView(b.buffer).setUint32(1, id, true);
+  b[5] = round; b[6] = (gift << 3) | item;
+  return tagged(b, tag);
+}
 
 /** 아이템 상태: 들고 있는 아이템과 걸린 효과(비트: 1 썰매, 2 느림, 4 방패, 8 별) */
 export function items(round, on, list, tag) {
   const n = Math.min(list.length, MAX_PLAYERS);
   const b = new Uint8Array(4 + n * 6), v = new DataView(b.buffer);
   b[0] = 12; b[1] = round; b[2] = on ? 1 : 0; b[3] = n;
-  for (let i = 0; i < n; i++) { const o = 4 + i * 6; v.setUint32(o, list[i].id, true); b[o + 4] = list[i].item; b[o + 5] = list[i].flags; }
+  for (let i = 0; i < n; i++) { const o = 4 + i * 6; v.setUint32(o, list[i].id, true); b[o + 4] = (list[i].gift << 3) | list[i].item; b[o + 5] = list[i].flags; }
   return tagged(b, tag);
 }
 /** 순간 소식. kind: 1 산타 등장, 2 맞음, 3 방패로 막음, 4 별로 튕김 */
@@ -99,12 +105,22 @@ export function state(round, st, tleft, teams, tag, list, math = null, duration 
   const base = 9 + n * 8;
   // 1분은 기존 형식. 다른 흔들기 경기는 끝에 전체 시간(초)을 1바이트로 넣어 도중 재접속도 지원한다.
   const extra = math ? 5 + math.topics.length + 11*n : typing ? 6 + 6*n : Number(duration !== DEFAULT_TIME);
-  const b = new Uint8Array(base + extra), v = new DataView(b.buffer);
+  // 팀 수의 0x10 비트: 학습 원점수와 별도로 경기 기여도(16비트)를 뒤에 붙인다.
+  // 예전 방은 기존 형식을 그대로 읽는다. 40명일 때도 80바이트만 추가한다.
+  const scored = (math || typing) && list.some(p => p.score != null);
+  const b = new Uint8Array(base + extra + (scored ? 2*n : 0)), v = new DataView(b.buffer);
   if (!math && !typing && extra) b[base] = duration;
   b[0] = 10; b[1] = round; b[2] = st; v.setUint16(3, Math.max(0, Math.round(tleft * 10)), true); b[5] = teams; v.setUint16(6, tag, true); b[8] = n;
   for (let i = 0; i < n; i++) {
     const p = list[i], o = 9 + i * 8;
     v.setUint32(o, p.id, true); b[o + 4] = p.rank; b[o + 5] = p.team; v.setUint16(o + 6, Math.min(65535, p.raw), true);
+  }
+  if (scored) {
+    b[5] |= 16;
+    for (let i = 0; i < n; i++) {
+      const p = list[i], score = p.score ?? p.raw + (p.stars ?? 0);
+      v.setUint16(base + extra + 2*i, score*2 + (p.half ? 1 : 0), true);
+    }
   }
   if (choosing) b[5] |= 32; // 방 번호는 사용 중이지만 모드 확정 전에는 입장하지 않는다.
   if (math) {
@@ -146,7 +162,11 @@ export function decode(b) {
   if (t === 14 && b.length <= 67) return { t, tag: v.getUint16(1, true), name: cleanRoom(td.decode(b.subarray(3))) };
   if (t === 12 && b[2] <= 1 && b[3] <= MAX_PLAYERS && b.length === 4 + b[3] * 6) {
     const list = [];
-    for (let i = 0; i < b[3]; i++) { const o = 4 + i * 6; if (b[o + 4] > 6 || b[o + 5] > 15) return null; list.push({ id: v.getUint32(o, true), item: b[o + 4], flags: b[o + 5] }); }
+    for (let i = 0; i < b[3]; i++) {
+      const o = 4 + i * 6, item = b[o + 4] & 7, gift = b[o + 4] >> 3;
+      if (item > 6 || gift > 19 || b[o + 5] > 15) return null;
+      list.push({ id: v.getUint32(o, true), item, gift, flags: b[o + 5] });
+    }
     return { t, round: b[1], on: !!b[2], list };
   }
   if (b.length < 5) return null;
@@ -156,7 +176,11 @@ export function decode(b) {
     return { t, id:v.getUint32(1,true), round:b[5], seq, raw, streak, best };
   }
   if (t === 5 && b.length === 9 && b[8] < 4) return { t, id:v.getUint32(1,true), round:b[5], seq:v.getUint16(6,true), choice:b[8] };
-  if (t === 4 && b.length === 7 && b[6] >= 1 && b[6] <= 6) return { t, id: v.getUint32(1, true), round: b[5], item: b[6] };
+  if (t === 4 && b.length === 7) {
+    const item = b[6] & 7, gift = b[6] >> 3;
+    if (item < 1 || item > 6 || gift > 19) return null;
+    return { t, id: v.getUint32(1, true), round: b[5], item, gift };
+  }
   if (t === 13 && b[2] >= 1 && b[2] <= 4 && b[3] <= 6 && b[4] <= MAX_PLAYERS && b.length === 5 + b[4] * 4) {
     const ids = [];
     for (let i = 0; i < b[4]; i++) ids.push(v.getUint32(5 + i * 4, true));
@@ -166,20 +190,22 @@ export function decode(b) {
   if (t === 2 && b.length === 8) return { t, id: v.getUint32(1, true), round: b[5], raw: v.getUint16(6, true) };
   if (t === 3 && b.length === 5) return { t, id: v.getUint32(1, true) };
   if (t === 10 && b.length >= 9 && b[2] <= 3 && b[8] <= MAX_PLAYERS) {
-    const teams = b[5] & 31, choosing = !!(b[5] & 32), n = b[8], base = 9 + n*8, list = [];
+    const teams = b[5] & 15, scored = !!(b[5] & 16), choosing = !!(b[5] & 32), n = b[8], base = 9 + n*8, list = [];
     if (teams < 1 || teams > 8 || b[5] >= 192 || b.length < base || (choosing && (b[2] || n))) return null;
+    if (scored && (!(b[5] & 192) || !n)) return null;
+    const end = b.length - (scored ? 2*n : 0);
     let math = null, typing = null, q = base, stride = 10;
     if (b[5] & 128) {
       q += 5 + b[base+4];
       // 수학 시간의 상위 비트가 0인 이전 방은 황금별 없이 읽는다.
       if (b[base+2] & 128) stride = 11;
-      if (b.length !== q + n*stride) return null;
+      if (end !== q + n*stride) return null;
       const tables = [2,3,4,5,6,7,8,9].filter(d => b[base+3] & (1 << (d-2)));
       math = { grade:b[base], level:b[base+1], duration:(b[base+2] & 127)*60, tables, topics:[...b.subarray(base+5,q)] };
       if (!validMath(math)) return null;
     } else if (b[5] & 64) {
       q += 6; stride = 6;
-      if (b.length !== q + n*stride) return null;
+      if (end !== q + n*stride) return null;
       typing = { grade:b[base], duration:b[base+1], seed:v.getUint32(base+2,true) };
       if (!validTyping(typing)) return null;
     } else if (b.length !== base && (b.length !== base + 1 || !SHAKE_TIMES.includes(b[base]))) return null;
@@ -196,6 +222,11 @@ export function decode(b) {
       } else if (typing) {
         Object.assign(p,{ seq:v.getUint16(q,true), streak:v.getUint16(q+2,true), best:v.getUint16(q+4,true) });
         if (p.streak > p.best || p.best > p.raw || (!p.seq && p.raw)) return null;
+      }
+      if (scored) {
+        const units = v.getUint16(end + 2*i, true);
+        p.score = units >> 1;
+        if (units & 1) p.half = true;
       }
       list.push(p);
     }

@@ -1,43 +1,110 @@
-/* 한글 키보드가 올라와도 입력줄과 예문을 먼저 확보하고 남는 공간에 기계를 맞춘다. */
-body:has(#vPlay.typing.on) { overflow:hidden; }
-#vPlay.typing.on { position:fixed; inset:var(--tp-y,0px) 0 auto; margin:auto; width:min(100%,840px); height:var(--tp-h,100dvh); padding:max(5px,env(safe-area-inset-top)) 12px max(6px,env(safe-area-inset-bottom)); gap:4px; border:0; border-radius:0; box-shadow:none; background:radial-gradient(ellipse at center bottom,#427c93a6,#112750dd 72%,#0c1b3c); overflow:auto; }
-#vPlay.typing > :not(#net,#netHelp,#typingPhone) { display:none!important; }
-#vPlay.typing #netT { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:12px; }
-#vPlay.typing #bLeave,#tpSound { font-size:13px; font-weight:750; padding:6px 11px; border:1px solid #ffffff47; color:#f2f7ff; background:#ffffff0e; box-shadow:none; white-space:nowrap; }
-#typingPhone:not([hidden]) { display:flex; flex-direction:column; flex:1; gap:clamp(5px,1.25dvh,16px); min-height:0; container-type:size; }
-.tp-line,.tp-stats,#tpEntry { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-.tp-line { color:#ffdf96; font-size:clamp(13px,3.6vw,19px); font-weight:800; }
-#tpName { color:#fff; }
-.tp-stats { border-block:1px solid #badfff36; padding:8px 2px; font-weight:800; font-size:clamp(13px,3.9vw,22px); font-variant-numeric:tabular-nums; }
-#tpTimer { color:#8bfff0; }
-#tpTimer.sprint,#tpHint.error { color:#ff9c99; }
-#tpScore,#tpCombo.gold { color:#ffda7e; text-shadow:0 1px 15px #ffc34388; }
-#tpCombo,#tpRank { font-size:.92em; }
-.tp-sheet { padding:clamp(7px,1.7dvh,16px) 10px; background:linear-gradient(155deg,#fffef6,#fff0cf); box-shadow:0 4px #d6b289,0 9px 16px #00132b52; color:#132942; border-radius:12px; margin-bottom:4px; }
-#tpPrompt { font-size:clamp(34px,8.7vw,56px); line-height:1.23; font-weight:950; white-space:pre-wrap; word-break:normal; overflow-wrap:anywhere; }
-#tpPrompt.long { font-size:clamp(19px,5.25vw,32px); }
-#tpPrompt .right { color:#008270; }
-#tpPrompt .wrong { color:#c52140; text-decoration:underline; }
-#tpPrompt .cursor { box-shadow:inset 0 -0.13em #ffad3e; }
-#tpNext { margin-top:4px; font-size:clamp(14px,3.7vw,19px); color:#48586a; font-weight:700; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
-#tpInput { margin:0; flex:1; padding:9px; font-size:clamp(21px,5vw,30px); caret-color:#d5183f; border-radius:11px; }
-#tpInput:focus { outline:3px solid #5ae9d1; outline-offset:0; }
-#tpInput[aria-invalid=true] { outline-color:#ff6976; }
-#tpEntry { gap:10px; }
-#tpEntry[hidden] { display:none; }
-#tpSubmit { font-size:18px; padding:8px 14px; border-radius:11px; }
-#tpHint { font-weight:750; font-size:clamp(13px,3.6vw,18px); color:#c8eafa; }
-#tpMachine { flex:1; min-height:0; width:100%; max-height:545px; margin:auto; cursor:text; }
-@container (height < 560px) {
-  .tp-line,.tp-stats,#tpHint { font-size:13px; }
-  .tp-stats { padding:3px 0; }
-  .tp-sheet { padding:4px; }
-  #tpPrompt { font-size:28px; }
-  #tpPrompt.long { font-size:18px; }
-  #tpNext { font-size:13px; margin-top:1px; }
-  #tpInput,#tpSubmit { padding:6px; font-size:18px; }
+/* 제시문과 입력줄을 먼저 확보하고 남는 공간에만 타자기를 맞춘다. */
+#vPlay.typing.on {
+  padding: clamp(7px, 1.8vw, 26px); gap: 5px;
+  background: radial-gradient(ellipse at center bottom, #427c93a6, #112750ed 72%, #0c1b3c);
 }
-#vPlay.compact #typingPhone { gap:5px; }
-@container (height < 345px) {
-  .tp-line,#tpNext { display:none; }
+#vPlay.typing > :not(#net,#netHelp,#typingPhone) { display: none !important; }
+#tpSound { flex: none; font-size: 13px; font-weight: 750; padding: 6px 10px; border: 1px solid #ffffff47; color: #f2f7ff; background: #ffffff0e; box-shadow: none; }
+#typingPhone:not([hidden]) {
+  display: flex; flex-direction: column; flex: 1; gap: clamp(5px, 1.15cqh, 16px);
+  min-height: 0; min-width: 0; container: typing / size;
+}
+#typingPhone > * { min-width: 0; flex-shrink: 0; }
+.tp-line, .tp-stats, .tp-progress, #tpEntry { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tp-line { color: #ffdf96; font-size: clamp(13px, 3.4cqw, 19px); font-weight: 800; }
+#tpName { color: #fff; }
+.tp-stats { border-block: 1px solid #badfff36; padding: 8px 2px; font-weight: 800; font-size: clamp(13px, 4cqw, 24px); font-variant-numeric: tabular-nums; }
+#tpTimer { color: #8bfff0; white-space: nowrap; }
+#tpTimer.sprint, #tpHint.error { color: #ff9c99; }
+#tpScore, #tpCombo.gold { color: #ffda7e; text-shadow: 0 1px 15px #ffc34388; }
+#tpRank { font-size: .92em; }
+.tp-progress { justify-content: center; font-weight: 800; font-size: clamp(12px, 3.3cqw, 18px); }
+#tpActual { color: #c3e6ff; }
+#tpCombo:not(:empty)::before { content: '·'; margin-right: 6px; color: #8eaccf; }
+.tp-sheet { padding: clamp(7px, 1.7cqh, 16px) 10px; background: linear-gradient(155deg,#fffef6,#fff0cf); box-shadow: 0 4px #d6b289,0 9px 16px #00132b52; color: #132942; border-radius: 12px; margin-bottom: 4px; }
+#tpPrompt { font-size: clamp(26px, 13cqw, 64px); line-height: 1.23; font-weight: 950; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+#tpPrompt.long { font-size: clamp(18px, 5.5cqw, 38px); }
+#tpPrompt .right { color: #008270; }
+#tpPrompt .wrong { color: #c52140; text-decoration: underline; }
+#tpPrompt .cursor { box-shadow: inset 0 -.13em #ffad3e; }
+#tpNext { margin-top: 4px; font-size: clamp(14px, 3.7cqw, 19px); color: #48586a; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#tpInput { margin: 0; flex: 1; padding: 9px; font-size: clamp(20px, 5.5cqw, 36px); caret-color: #d5183f; border-radius: 11px; }
+#tpInput:focus { outline: 3px solid #5ae9d1; outline-offset: 0; }
+#tpInput[aria-invalid=true] { outline-color: #ff6976; }
+#tpEntry { gap: 9px; }
+#tpEntry[hidden] { display: none; }
+#tpSubmit { flex: none; font-size: 18px; padding: 9px 14px; border-radius: 11px; margin-bottom: 4px; }
+#tpHint { font-weight: 750; font-size: clamp(13px, 3.6cqw, 18px); color: #c8eafa; }
+#tpMachine { flex: 1; min-height: 0; width: 100%; margin: auto; cursor: text; overflow: hidden; }
+#vPlay.compact.typing { padding-block: 6px; gap: 4px; }
+#vPlay.compact #typingPhone { gap: 5px; }
+@container typing (height < 560px) or (width < 340px) {
+  .tp-line, .tp-stats, #tpHint { font-size: 13px; }
+  .tp-stats { padding: 4px 0; gap: 3px; }
+  .tp-sheet { padding: 6px; }
+  #tpPrompt { font-size: clamp(26px, 9cqw, 38px); }
+  #tpPrompt.long { font-size: clamp(18px, 4.5cqw, 25px); }
+  #tpNext { font-size: 13px; margin-top: 2px; }
+  #tpInput, #tpSubmit { padding: 8px 6px; font-size: 18px; }
+}
+@container typing (width < 340px) {
+  #tpSound { padding: 6px; font-size: 12px; }
+  .tp-line { font-size: 12px; gap: 4px; }
+  #tpGrade { flex: none; }
+  #tpInput::placeholder { font-size: 14px; }
+  #tpSubmit { font-size: 15px; padding-inline: 7px; }
+}
+@container typing (height < 345px) {
+  .tp-line, #tpNext { display: none; }
+  .tp-stats { padding: 2px 0; }
+  .tp-progress, #tpHint { font-size: 12px; }
+  #tpPrompt.long { font-size: 16px; }
+}
+@container typing (height < 220px) {
+  #tpMachine, #tpHint:not(.error) { display: none; }
+  #tpInput, #tpSubmit { font-size: 16px; padding-block: 5px; }
+  .tp-sheet { padding: 3px; }
+}
+
+/* 짧은 가로 창과 320px 휴대폰은 긴 예문까지 전체 폭으로 읽고 그 아래부터 두 열로 나눈다. */
+@media (max-width: 355px), (max-height: 460px) {
+  @supports (grid-template-rows: subgrid) {
+    .racingView main:has(.typing #tpPrompt.long) {
+      grid-template-rows: repeat(6, auto) minmax(0, 1fr); row-gap: 4px;
+    }
+    .racingView #vPlay.typing.on:has(#tpPrompt.long) {
+      grid-area: 1 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; gap: inherit;
+      padding: 5px 6px; overflow: visible;
+    }
+    .typing:has(#tpPrompt.long) #net { grid-area: 1 / 1 / 2 / -1; }
+    .typing:has(#tpPrompt.long) #netHelp { grid-area: 2 / 1 / 3 / -1; }
+    .typing:has(#tpPrompt.long) #typingPhone {
+      grid-area: 3 / 1 / -1 / -1; display: grid; grid-template: subgrid / subgrid; gap: inherit; container-type: normal;
+    }
+    .typing:has(#tpPrompt.long) .tp-line, .typing:has(#tpPrompt.long) #tpNext { display: none; }
+    .typing:has(#tpPrompt.long) .tp-stats { grid-area: 1 / 1 / 2 / -1; padding: 2px; font-size: 14px; }
+    .typing:has(#tpPrompt.long) .tp-progress { grid-area: 2 / 1 / 3 / -1; font-size: 12px; }
+    .typing:has(#tpPrompt.long) .tp-sheet { grid-area: 3 / 1 / 4 / -1; padding: 5px; }
+    #vPlay #tpPrompt.long { font-size: clamp(16px, 5cqw, 20px); }
+    .typing:has(#tpPrompt.long) #tpEntry { grid-area: 4 / 1; }
+    .typing:has(#tpPrompt.long) #tpInput { padding: 7px 4px; font-size: 17px; }
+    .typing:has(#tpPrompt.long) #tpInput::placeholder { font-size: 14px; }
+    .typing:has(#tpPrompt.long) #tpSubmit { padding: 8px 6px; font-size: 15px; }
+    .typing:has(#tpPrompt.long) #tpHint { grid-area: 5 / 1; align-self: start; font-size: 12px; }
+    .typing:has(#tpPrompt.long) #tpMachine { grid-area: 5 / 1; height: calc(100% - 42px); margin-top: 42px; }
+    .typing:has(#tpPrompt.long) + #chase { grid-area: 6 / 2 / -1 / 3; }
+  }
+}
+
+/* 가로 키보드로 가시 높이가 극단적으로 낮아지면 조작부와 트랙을 나란히 유지한다. */
+@container play (height < 265px) {
+  .racingView #vPlay.typing.on:has(#tpPrompt.long) {
+    grid-area: 1 / 1 / -1 / 2; display: flex; overflow: auto; padding: 4px 6px;
+  }
+  .typing:has(#tpPrompt.long) #typingPhone:not([hidden]) { display: flex; container-type: size; }
+  .typing:has(#tpPrompt.long) + #chase { grid-area: 1 / 2 / -1 / 3; }
+  .typing:has(#tpPrompt.long) #tpMachine { display: none; }
+  #vPlay #tpPrompt.long { font-size: 15px; }
+  .racingView #vPlay.typing #net button { padding: 4px 6px; font-size: 12px; }
+  .racingView #vPlay.typing .tp-stats { font-size: 12px; padding: 1px 0; }
 }

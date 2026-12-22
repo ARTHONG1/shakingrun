@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { STRIDE } from './highlights.js';
 import { mulberry32 } from './noise.js';
 
 export const SHUTTER = .8;
@@ -6,7 +7,6 @@ const SPAN = .6, smooth = THREE.MathUtils.smoothstep;
 
 // Highlights의 10Hz 기록 중 끊기지 않은 마지막 구간만 읽는다. finish 중에는 슬롯이 바뀌지 않는다.
 // highlights.js의 비공개 형식이 달라지면 결승 좌표를 사용한다. 점수·순위는 복사하지 않는다.
-const STRIDE = 20;
 function tail(tape, sim) {
   if (!tape?.matches(sim)) return null;
   const h = tape.history, end = h.length - 1, last = h[end];

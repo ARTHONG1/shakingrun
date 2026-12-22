@@ -1,5 +1,5 @@
 // 눈으로 보는 실제 화면 검증(playwright-cli run-code): 교사 PC 1 + 가상 폰 3대(아이폰·갤럭시·작은 폰, 터치)를
-// 화면에 나란히 띄워 QR 주소 입장 → 출발 → 흔들기(devicemotion 가속도) → 새로고침 복구 → 결과 발표까지 확인한다.
+// 화면에 나란히 띄워 입장 → 경주·아이템 사용(흔들기/수학) → 새로고침 복구 → 결과 발표까지 확인한다.
 // 사용: npm run e2e            (공개판, 창이 보이는 모드)
 //       npm run e2e -- local   (http://localhost:5180/ 개발 서버)
 // 직접: playwright-cli -s="$AGY_PLAYWRIGHT_SESSION" open --headed about:blank
@@ -33,6 +33,29 @@ async (page) => {
     await button.waitFor({state:'hidden',timeout:5000});
   }
 
+  async function checkCompact(p, wide = false) {
+    const body = wide ? 'body.racingView.wideRace' : 'body.racingView:not(.wideRace)';
+    const track = p.locator(`${body} #chaseSimple canvas`);
+    await track.waitFor({timeout:8000});
+    if (await p.locator('#chaseScene canvas').isVisible() || !await track.evaluate(c => {
+      const r = c.getBoundingClientRect();
+      return c.width > 0 && c.height > 0 && r.left > innerWidth / 3 && r.right <= innerWidth + 1 &&
+        r.top >= -1 && r.bottom <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth;
+    })) throw Error('오른쪽 2D 경주 화면 오류');
+  }
+
+  async function checkGift(p, timeout = 8000) {
+    const button = p.locator('#bItem.on:enabled');
+    await button.waitFor({timeout});
+    // 등장 애니메이션 중에도 실제 누를 수 있는 위치인지 확인한다.
+    await p.waitForFunction(() => {
+      const b = document.getElementById('bItem'), r = b.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return x > innerWidth / 2 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.top >= -1 &&
+        b.offsetWidth >= 48 && b.offsetHeight >= 48 && b.contains(document.elementFromPoint(x, y));
+    }, null, {timeout:4000});
+  }
+
   // 창을 화면의 정해진 자리에 두고 내용은 실제 크기 그대로 축소해 보여준다
   async function place(p, w, h, scale, mobile, left) {
     const s = await p.context().newCDPSession(p);
@@ -42,7 +65,7 @@ async (page) => {
     p.__fit = () => s.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: mobile ? 2 : 1, mobile, scale });
   }
   // 교사 화면 위쪽에 지금 하는 검사를 자막으로 띄운다
-  let t;
+  let t, tick;
   async function cap(text, ok) {
     log.push((ok ? '✔ ' : '▶ ') + text);
     await t?.evaluate(([x, ok]) => {
@@ -139,17 +162,18 @@ async (page) => {
       await cap(`경기 시간 1분 30초 → ${shakeLabel} 변경 확인`,1);
     }
     await t.locator('#lbName').filter({hasText:'설원 3반'}).waitFor();
-    if (mathRace) {
-      await t.keyboard.press('i');
-      if (await t.evaluate(() => window.__game.items.on) || await t.locator('#btnItems').isVisible()) throw Error('수학 아이템 노출');
-    } else if (teamRace) {
-      if (!await t.locator('#btnItems.on').isVisible()) throw Error('팀전 아이템 버튼 없음');
-      await press(t.locator('#btnItems'));
-      if (await t.evaluate(() => window.__game.items.on)) throw Error('팀전 아이템 끄기 실패');
-      await press(t.locator('#btnItems'));
-      // 지급 시각·전송·사용은 실경기 그대로, 추첨 결과만 쿠키(+15)로 고정.
-      await t.evaluate(() => { window.__game.items.roll = () => 2; });
-    }
+    await t.locator('#btnItems.on:enabled').waitFor({timeout:4000});
+    if (!await t.evaluate(() => window.__game.items.on)) throw Error('아이템전 기본값 오류');
+    await press(t.locator('#btnItems'));
+    if (await t.evaluate(() => window.__game.items.on)) throw Error('아이템 끄기 실패');
+    await press(t.locator('#btnItems'));
+    if (!await t.evaluate(() => window.__game.items.on)) throw Error('아이템 다시 켜기 실패');
+    // 산타와 지급·전송·사용은 실경기 그대로. 수학·팀전은 쿠키, 수학 개인전은 순위순 추첨.
+    if (mathRace || teamRace) await t.evaluate(() => {
+      const { items } = window.__game;
+      items.roll = () => 2;
+      items.rnd = () => .999;
+    });
     const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
     const code = await t.evaluate(() => window.__game.room.code);
     const qrDrawn = await t.evaluate(() => { const c = document.getElementById('lbQr'); return !!c && c.width > 0; });
@@ -178,6 +202,7 @@ async (page) => {
       p.on('console', e => {
         if (e.type()==='error' && /Shader Error|WebGLProgram/.test(e.text())) errors.push(e.text().slice(0,500));
       });
+      if (ph === phones[2]) await p.addInitScript(() => localStorage.setItem('sr_chase', 'off'));
       if (mathRace) await p.addInitScript(() => {
         window.motionRequests = 0;
         Object.defineProperty(window,'DeviceMotionEvent',{configurable:true,value:{requestPermission:async()=>{window.motionRequests++;return 'denied';}}});
@@ -188,7 +213,7 @@ async (page) => {
         await p.goto(studentUrl.split('?')[0]);
         await p.locator('#iRoom').fill(code);
       } else await p.goto(studentUrl);
-      await p.getByPlaceholder('별명 또는 번호').pressSequentially(ph.name, { delay: 120 });
+      await p.locator('#iName').pressSequentially(ph.name, { delay: 120 });
       if (teamRace) {
         const team = ph === phones[1] ? 0 : 2;
         await p.locator('#teamGrid button').first().waitFor({timeout:15000});
@@ -204,19 +229,46 @@ async (page) => {
       await p.getByText(/설원 3반/).first().waitFor({ timeout: 12000 });
       const fits = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
       if (!fits) throw Error(ph.name + ' 화면 가로 넘침');
-      if (await p.evaluate(()=> !document.querySelector('#bChase').hidden || document.querySelector('#chase canvas') ||
-        performance.getEntriesByType('resource').some(r=>r.name.includes('chase3d')))) throw Error('휴대폰 3D 로드');
       ps.push(p);
     }
     for (const p of [t, ...ps]) await p.bringToFront(); // 폰 창을 앞으로
     await t.waitForFunction((n) => window.__game.sim.players.length === n, phones.length, { timeout: 15000 });
     await cap('교사 명단 ' + (await t.evaluate(() => window.__game.sim.players.map((p) => p.name).join(', '))), 1); await wait(1500);
+    const fullscreen = t.locator('#btnFullscreen');
+    await fullscreen.waitFor({timeout:4000});
+    if (mathRace && !teamRace) {
+      await t.bringToFront();
+      // 키보드로 실제 사용자 활성화 전달 (축소된 창에서 좌표 클릭 방지).
+      await fullscreen.press('Enter');
+      await t.locator('#btnFullscreen[aria-pressed=true], #fullscreenHint:not([hidden])').waitFor({timeout:6000});
+      if (await t.locator('#fullscreenHint').isVisible()) log.push('전체화면 미지원·권한 거부 안내 확인');
+      else {
+        if (!await t.evaluate(() => document.fullscreenElement === document.documentElement) ||
+            !await t.locator('#lbQr').isVisible() || !await t.locator('#btnStart').isVisible() || !await fullscreen.isVisible()) throw Error('문서 전체화면 또는 조작부 오류');
+        await fullscreen.press('Enter');
+        await t.waitForFunction(() => !document.fullscreenElement && document.querySelector('#btnFullscreen[aria-pressed=false]'), null, {timeout:6000});
+        await t.__fit();
+        await cap('교사 문서 전체화면과 창 복귀 · QR 및 조작부 유지',1);
+      }
+      if (!await t.evaluate(code => window.__game.room.code === code && window.__game.sim.state === 'intro' &&
+          window.__game.sim.players.length === 3, code)) throw Error('전체화면 전환 중 방·선수 변경');
+      for (const p of ps) await p.bringToFront();
+    }
 
     // 3) 출발 → 카운트다운
     await cap('출발 버튼 누르기');
     await press(t.locator('#btnStart'));
     await t.waitForFunction(() => window.__game.sim.state === 'race', null, { timeout: 10000 });
     if (!await t.locator('#lobby').evaluate(el => el.inert)) throw Error('대기실 숨김 오류');
+    await fullscreen.waitFor({timeout:4000});
+    await t.keyboard.press('i');
+    if (!await t.evaluate(() => window.__game.items.on) || !await t.locator('#btnItems').isDisabled()) throw Error('경기 중 아이템 끄기 가능');
+    await Promise.all(ps.map(async p => {
+      await checkCompact(p);
+      await p.locator('#bItem.show').waitFor({timeout:6000});
+      if (await p.locator('#bChase').isVisible() || await p.evaluate(() => performance.getEntriesByType('resource').some(r=>r.name.includes('chase3d')))) throw Error('휴대폰 경기에서 3D 로드');
+    }));
+    await cap('320·360·390px 모두 오른쪽 간단 경주 · 옛 숨김 설정 무시', 1);
     const local = BASE.startsWith('http://localhost:');
     const prefix = `.playwright-cli/rejoin-${mathRace?'math':'shake'}-${teamRace?'team':'solo'}`;
     const capture = async (name, phone = false) => {
@@ -240,7 +292,8 @@ async (page) => {
       await p.locator('#vJoin.on').waitFor({timeout:8000});
       if (!await p.evaluate(() => !window.__s.me && !document.querySelector('#iRoom').value && !document.querySelector('#iName').value
         && !document.querySelector('#teacher,#piBrand,#resources,a[href*="teacher"]') && !/연구회|애플파이|EDUPLAY/.test(document.body.textContent)
-        && document.querySelector('#chase').hidden && !document.querySelector('#chase canvas')
+        && document.querySelector('#chase').hidden && !document.querySelector('#chaseScene canvas')
+        && !document.body.matches('.racingView,.wideRace') && !document.querySelector('#bItem.on')
         && document.querySelector('#teamPick').hidden && !new URLSearchParams(location.search).has('r'))) throw Error('학생 전용 초기 화면 오류');
     };
     const rejoin = async (p, qr) => {
@@ -292,37 +345,73 @@ async (page) => {
         await laptop.setViewportSize({width:w,height:h});
         await place(laptop,w,h,.7,false,280);
         await laptop.bringToFront();
-        await laptop.locator('#chase canvas[data-quality]').waitFor({timeout:8000});
+        await laptop.locator('body.racingView.wideRace #chaseScene canvas[data-quality]').waitFor({timeout:10000});
+        await laptop.locator('#bChase:enabled').waitFor({timeout:4000});
         const dim = await laptop.evaluate(()=>{
-          const rect = s=>document.querySelector(s).getBoundingClientRect(), c=document.querySelector('#chase canvas');
-          return [innerWidth,innerHeight,rect('#vPlay').right,rect('#chase').left,rect('#mathChoices').bottom,c.width*c.height,document.documentElement.scrollWidth];
+          const rect = s=>document.querySelector(s).getBoundingClientRect(), c=document.querySelector('#chaseScene canvas');
+          return [innerWidth,innerHeight,rect('#mathChoices').right,rect('#chase').left,rect('#mathChoices').bottom,c.width*c.height,document.documentElement.scrollWidth];
         });
         if (dim[0]!==w || dim[1]!==h || dim[2]>=dim[3] || dim[4]>h+1 || dim[5]>450000 || dim[6]>w) throw Error('노트북 배치 오류 '+dim);
       };
       await checkScene(1024,600);
       await laptop.locator('#bChase').evaluate(b=>b.click());
-      if (await laptop.locator('#chase canvas').count()) throw Error('숨긴 후 캔버스 남음');
+      await checkCompact(laptop, true);
       await laptop.locator('#bChase').evaluate(b=>b.click());
       await checkScene(1366,768);
       if (local) { await laptop.screenshot({path:prefix+'-laptop.jpg',quality:95,scale:'css'}); await laptop.__fit(); }
-      await cap('노트북 1024×600, 1366×768 · 오른쪽 3D 경기 및 숨기기',1);
+      await cap('노트북 1024×600, 1366×768 · 오른쪽 3D → 간단 경주 → 3D',1);
       const [missed] = await Promise.all(ps.map((p,i)=>solve(p,i===0)));
-      await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='0,1,1');
+      await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='0,1,1',null,{timeout:8000});
       if (!await ps[0].locator('#mathFeedback').textContent().then(x=>x.includes('정답은'))) throw Error('오답 안내 없음');
       await cap('오답은 기본 달리기, 정답은 가속 · 오답 복습 기다리기',1);
       for(let i=0;i<3;i++) await solve(ps[0]);
       await ready(ps[0]);
       if (await ps[0].locator('#mathPrompt').textContent() !== missed) throw Error('오답 재출제 실패');
-      await t.waitForFunction(()=>window.__game.sim.players[0].streak===3 && window.__game.sim.players[0].stars===1);
+      await t.waitForFunction(()=>window.__game.sim.players[0].streak===3 && window.__game.sim.players[0].stars===1,null,{timeout:6000});
       await ps[0].locator('#mathStars').filter({hasText:'★ 1'}).waitFor({timeout:5000});
       await t.locator('.gold-star').first().waitFor({timeout:3000});
       await laptop.locator('#chaseScore').filter({hasText:teamRace?'5점':'4점'}).waitFor({timeout:4000});
       await capture('star',true); await laptop.__fit();
       await cap('3연속 정답 → 황금별 발동, 정답 3개 + 보너스 1점',1);
       await solve(ps[0]);
-      await t.waitForFunction(()=>window.__game.sim.players[0].localSteps===4);
-      await ready(ps[0]);
-      const next = await ps[0].locator('#mathPrompt').textContent();
+      await t.waitForFunction(()=>window.__game.sim.players[0].localSteps===4,null,{timeout:6000});
+      await ready(laptop);
+      const next = await laptop.locator('#mathPrompt').textContent();
+      // 쿠키 +1과 앞서 얻은 황금별 +1은 각각 한 번만 합산. 같은 팀의 작은폰은 1점 그대로다.
+      const checkMath = async raw => {
+        const score = raw + 2, lead = score + Number(teamRace);
+        await t.waitForFunction(({raw, score, lead, team}) => {
+          const {sim} = window.__game, [p, ...others] = sim.players;
+          return p.raw === raw && p.streak === raw && p.stars === 1 && p.localSteps === raw + 1 && p.steps === score &&
+            others.every(o => o.raw === 1 && o.steps === 1) && (!team || sim.squads.map(q=>q.localSteps).join() === `${lead},1`);
+        }, {raw, score, lead, team:teamRace}, {timeout:8000});
+        const board = teamRace ? t.locator('#teams .squad-row').first() : t.locator('#board .row').filter({hasText:phones[0].name});
+        await board.filter({hasText:`${lead}점`}).waitFor({timeout:5000});
+        await laptop.locator('#chaseScore').filter({hasText:`${lead}점`}).waitFor({timeout:6000});
+        if (await laptop.evaluate(() => window.__s.me.raw) !== raw) throw Error('쿠키가 실제 정답 수를 변경함');
+        await Promise.all(ps.map((p,i) => {
+          const own = i===0 ? score : 1, total = i===1 ? 1 : lead;
+          const expected = `내 ${own}점` + (teamRace ? ` · 우리 팀 ${total}점` : '');
+          return p.locator('#teamTotal').filter({hasText:expected}).waitFor({timeout:6000});
+        }));
+      };
+      await Promise.all((teamRace ? ps : [laptop]).map(p => checkGift(p, 26000)));
+      if (!await laptop.locator('#bItem .d').textContent().then(s=>s.includes('+1점'))) throw Error('수학 쿠키 효과 설명 오류: ' + await laptop.locator('#bItem').textContent());
+      await capture('gift',true);
+      await laptop.locator('#bItem').evaluate(b => { b.click(); b.click(); });
+      await t.waitForFunction(name => {
+        const {items, sim} = window.__game;
+        return !items.held(sim.players[0].id) && document.getElementById('itemFeed').textContent.includes(name);
+      },phones[0].name,{timeout:8000});
+      await checkMath(4);
+      if (teamRace) {
+        const group = t.locator('#teams .squad-group').first();
+        await group.locator('.contrib-toggle').evaluate(b => b.click());
+        await group.locator('.contribution').filter({hasText:'아이폰'}).filter({hasText:'6점'}).waitFor({timeout:4000});
+        await group.locator('.contrib-toggle').evaluate(b => b.click());
+      }
+      if (await laptop.locator('#mathPrompt').textContent()!==next) throw Error('선물 사용 시 문제 변경');
+      await cap('쿠키 연타 → 정답 4개 + 황금별 1점 + 쿠키 1점 · 문제·연속 정답 유지',1);
       await Promise.all([rejoin(ps[0],teamRace),rejoin(ps[2],!teamRace)]);
       await ready(ps[0]);
       if (await ps[0].locator('#mathPrompt').textContent()!==next) throw Error('복귀 시 문제 변경');
@@ -330,36 +419,34 @@ async (page) => {
       await ps[0].reload(); await ps[0].__fit(); await ready(ps[0]);
       if (await ps[0].locator('#mathPrompt').textContent()!==next) throw Error('폰 재접속 문제 변경');
       await t.reload(); await t.__fit();
-      await t.waitForFunction(()=>window.__game?.sim?.math && window.__game.sim.players[0].streak===4);
-      await solve(ps[0]);
-      await t.waitForFunction(()=>window.__game.sim.players.map(p=>p.localSteps).join()==='5,1,1');
-      await t.waitForFunction(()=>window.__game.sim.players[0].steps===6 && window.__game.sim.players[0].stars===1);
-      if (teamRace) {
-        await t.waitForFunction(()=>window.__game.sim.squads.map(q=>q.localSteps).join()==='7,1');
-        await ps[0].locator('#teamTotal').filter({hasText:'7점'}).waitFor({timeout:6000});
-      }
-      await laptop.locator('#chaseScore').filter({hasText:teamRace?'7점':'6점'}).waitFor({timeout:5000});
-      await laptop.locator('#chase canvas[data-quality]').waitFor({timeout:6000});
-      await laptop.evaluate(()=>document.querySelector('#chase canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
-      await laptop.locator('#chaseSimple').waitFor({timeout:4000});
+      await t.waitForFunction(()=>window.__game?.sim?.math && window.__game.sim.players[0]?.streak===4 && window.__game.items.on,null,{timeout:15000});
+      await checkMath(4);
+      await solve(laptop);
+      await checkMath(5);
+      await laptop.locator('#chaseScene canvas[data-quality]').waitFor({timeout:10000});
+      await laptop.evaluate(()=>document.querySelector('#chaseScene canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+      await checkCompact(laptop, true);
       await ready(laptop);
       await laptop.setViewportSize({width:390,height:844});
       await place(laptop,390,844,PS,true,780);
-      await laptop.locator('#chase').waitFor({state:'hidden'});
+      await checkCompact(laptop);
       await cap('숫자키 채점·복귀 점수·그래픽 중단 시 간단 보기·휴대폰 전환',1);
       await t.evaluate(()=>{const s=window.__game.sim;s.stateTime=s.duration-3;});
       await t.locator('#podium.show').waitFor({timeout:35000});
-      if (await t.evaluate(()=>window.__game.sim.fever || window.__game.items.on) || errors.length) throw Error('수학 경기 결과 오류 '+errors);
+      if (await t.evaluate(()=>window.__game.sim.fever || window.__game.sim.players.some(p=>window.__game.items.held(p.id))) || errors.length) throw Error('수학 경기 결과 오류 '+errors);
       await Promise.all(ps.map(p=>p.locator('#mathStatus').filter({hasText:'경기 끝'}).waitFor({timeout:6000})));
       const podiumText = await t.locator('#podium').innerText();
-      if (!podiumText.includes('정답') || (!teamRace && !podiumText.includes('공동'))) throw Error('수학 시상대 오류 '+podiumText);
-      if (!podiumText.includes(teamRace?'7점':'6점') || !podiumText.includes('★1')) throw Error('황금별 점수 누락 '+podiumText);
-      await ps[0].locator('#mathFeedback').filter({hasText:'5개 정답 + 황금별 1개 = 6점'}).waitFor({timeout:5000});
+      if (!teamRace && !podiumText.includes('공동')) throw Error('수학 공동 순위 오류 '+podiumText);
+      if (!podiumText.includes(teamRace?'8점':'7점') || !/★\s*1/.test(podiumText)) throw Error('쿠키·황금별 점수 누락 '+podiumText);
+      const winner = t.locator(teamRace ? '#podium .contribution' : '#podium .squad-row').filter({hasText:phones[0].name});
+      await winner.filter({hasText:'정답 5개'}).filter({hasText:'7점'}).waitFor({timeout:5000});
+      await laptop.locator('#teamTotal').filter({hasText:teamRace?'내 7점 · 우리 팀 8점':'내 7점'}).waitFor({timeout:5000});
+      await laptop.locator('#mathFeedback').filter({hasText:/정답 5개.*황금별 1개.*내 7점/}).waitFor({timeout:5000});
       await capture('finish',true);
-      await cap('오답 복습·황금별·양쪽 재접속·결과 발표 '+(teamRace?'팀 합계 7/1':'개인 6/1/1'),1);
+      await cap('오답 복습·황금별·쿠키·양쪽 재접속·결과 발표 '+(teamRace?'팀 합계 8/1':'개인 7/1/1'),1);
       if (teamRace) {
         await t.keyboard.press('r');
-        await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.streak && !p.stars));
+        await t.waitForFunction(()=>window.__game.sim.players.every(p=>p.localSteps===0 && !p.raw && !p.steps && !p.streak && !p.stars),null,{timeout:8000});
       } else await finishHome();
       return '통과 (수학 '+(teamRace?'팀전':'개인전')+')\n'+log.join('\n');
     }
@@ -383,6 +470,9 @@ async (page) => {
       throw Error('흔들기 감지 횟수 불일치 ' + counts.join('/')+' · '+states.join(' / '));
     }
     if (teacher.join() !== first.join()) throw Error('교사 화면 반영 불일치 ' + teacher.join('/'));
+    const trackScores = await Promise.all(ps.map(p => p.locator('#chaseScore').textContent()));
+    const expected = teamRace ? [32,16,32] : first;
+    if (trackScores.some((s,i) => s !== `${teamRace ? '팀 ' : ''}${expected[i]}걸음`)) throw Error('경주 화면 걸음 불일치 '+trackScores);
     if (teamRace) {
       const totals = await Promise.all(ps.map(p => p.locator('#teamTotal').textContent()));
       if (totals.join() !== '우리 팀 합계 32회,우리 팀 합계 16회,우리 팀 합계 32회' || !ranks[2].includes('1등') || !ranks[1].includes('2등')) throw Error('팀별 집계 오류 '+totals+' '+ranks);
@@ -402,19 +492,20 @@ async (page) => {
     await cap('코드·새로고침·QR 재입장 · 24/16/8회 유지', 1); await wait(1000);
 
     if (teamRace) {
-      await Promise.all(ps.map(p => p.locator('#bItem.on').waitFor({timeout:15000})));
+      await Promise.all(ps.map(p => checkGift(p, 15000)));
       await capture('gift',true);
       await Promise.all([0,2].map(i => press(ps[i].locator('#bItem'))));
       await t.waitForFunction(() => window.__game.sim.squads.map(q=>q.localSteps).join() === '62,16',null,{timeout:5000});
       await Promise.all([0,2].map(i => ps[i].waitForFunction(raw =>
         document.querySelector('#teamTotal').textContent === '우리 팀 합계 62회' &&
+        document.querySelector('#chaseScore').textContent === '팀 62걸음' &&
         document.querySelector('#ownLabel').textContent.includes(`내 기여 ${raw+15}회`) && window.__s.me.raw === raw,
         first[i],{timeout:5000})));
       await cap('전원 지급 · 같은 팀 쿠키 2개로 32 + 15 + 15 = 62회',1);
       await capture('sum',true);
       await t.reload(); await t.__fit();
       await t.waitForFunction(() => window.__game?.sim?.teamMode && window.__game.sim.timeLeft < 10 && window.__game.sim.state === 'race',null,{timeout:30000});
-      await ps[1].waitForFunction(() => document.querySelector('#teamTotal').textContent.includes('16회'));
+      await ps[1].waitForFunction(() => document.querySelector('#teamTotal').textContent.includes('16회'),null,{timeout:6000});
       if (await t.evaluate(() => window.__game.sim.fever || !window.__game.items.on || window.__game.sim.squads[0].localSteps !== 62 ||
         !window.__game.items.held(window.__game.sim.players[1].id))) throw Error('복구 후 피버·선물·점수 오류');
       await shake(ps[2], 4, 230);
@@ -444,18 +535,18 @@ async (page) => {
 
     // 6) 끝까지 흔들기(빠르기 다르게) → 피버 → 결과 발표 순위가 아이폰 > 갤럭시 > 작은폰
     await cap('끝까지 흔들기 (피버 타임 포함)');
-    const tick = setInterval(() => t.evaluate(() => { const d = document.getElementById('e2eCap'), s = window.__game.sim; if (d && s.state === 'race') d.textContent = `🤖 검사 중 · 끝까지 흔들기 ${Math.ceil(s.timeLeft)}초${s.fever ? ' 🔥피버' : ''}`; }).catch(() => {}), 500);
+    tick = setInterval(() => t.evaluate(() => { const d = document.getElementById('e2eCap'), s = window.__game.sim; if (d && s.state === 'race') d.textContent = `🤖 검사 중 · 끝까지 흔들기 ${Math.ceil(s.timeLeft)}초${s.fever ? ' 🔥피버' : ''}`; }).catch(() => {}), 500);
     const shaking = Promise.all(ps.map((p, i) => badge(p, true).then(() => shake(p, 999, phones[i].gap)).then(() => badge(p, false))));
 
     // 6-1) 아이템전: 산타가 지나가며 선물 → 받은 폰에 아이템 버튼 → 눌러서 사용 → 교사 화면 기록
     const itemCheck = (async () => {
-      if (!(await t.evaluate(() => window.__game.items.on))) return '아이템전 꺼짐';
+      if (!(await t.evaluate(() => window.__game.items.on))) throw Error('경기 중 아이템전이 꺼짐');
       await t.waitForFunction(() => window.__game.director.shot === 'santa' || window.__game.sim.players.some((p) => window.__game.items.held(p.id)), null, { timeout: 30000 });
       await cap('🎅 산타 등장 · 선물 투하 기다리기');
       await t.waitForFunction(() => window.__game.sim.players.some((p) => window.__game.items.held(p.id)), null, { timeout: 20000 });
       const got = await t.evaluate(() => window.__game.sim.players.filter((p) => window.__game.items.held(p.id)).map((p) => p.name));
       const i = phones.findIndex((ph) => got.includes(ph.name));
-      await ps[i].locator('#bItem.on').waitFor({ timeout: 8000 });
+      await checkGift(ps[i]);
       const label = (await ps[i].locator('#bItem .n').textContent()).trim();
       await cap(`${phones[i].name} 선물 받음 · ${label} 버튼 누르기`);
       await press(ps[i].locator('#bItem'));
@@ -486,6 +577,7 @@ async (page) => {
     await wait(4000);
     return '실패: ' + e.message + '\n' + log.join('\n') + (errors.length ? '\n오류: ' + errors.join(' | ') : '');
   } finally {
+    clearInterval(tick);
     for (const c of ctxs) await c.close().catch(() => {});
   }
 }

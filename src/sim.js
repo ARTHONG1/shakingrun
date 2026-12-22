@@ -74,6 +74,7 @@ export class RaceSim {
           steps: 0, // 네트워크 정수 값
           rateEst: 0, // 추정 흔들기 속도(회/초)
           prevSteps: 0, hist: [0],
+          raw: r.raw ?? 0,
           localSteps: r.score || 0, // 흔든 횟수(데모는 가짜 입력, 온라인은 교사 방 점수)
           dist: 0, vel: 0, // 화면용 보간 거리(m)·속도(m/s)
           lat: null,
@@ -149,7 +150,7 @@ export class RaceSim {
     this.fever = false;
     this.finalRanking = null;
     for (const p of this.players) {
-      p.steps = 0; p.localSteps = 0; p.rateEst = 0; p.prevSteps = 0; p.hist = [0]; p.dist = -p.row * 2.2; p.vel = 0;
+      p.raw = p.steps = p.localSteps = 0; p.rateEst = 0; p.prevSteps = 0; p.hist = [0]; p.dist = -p.row * 2.2; p.vel = 0;
       p.lat = p.lane0; p.pose = 'idle'; p.rank = p.num; p.glow = 0;
       p.gain = p.stars = p.starTime = p.boost = p.streak = p.best = p.speed = 0;
     }
@@ -253,15 +254,11 @@ export class RaceSim {
       p.glow = Math.max(0, p.glow - dt);
     }
 
-    // 순위
-    const sorted = [...this.players].sort((a, b) => b.dist - a.dist);
-    if (this.state === 'finish' && this.finalRanking) {
-      // 결과 발표 순위는 흔든 횟수 기준(화면 거리와 다를 수 있는 마지막 순간 보정)
-      sorted.sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps) || b.dist - a.dist);
-    }
+    // 이동은 부드럽게 보간하되 학생과 교사의 순위는 같은 정수 걸음 기준이다.
+    const sorted = [...this.players].sort((a, b) => Math.floor(b.localSteps) - Math.floor(a.localSteps) || b.dist - a.dist);
     sorted.forEach((p, i) => {
       if (this.state === 'race' && i < p.rank - 1 && i < 3) p.glow = 1; // 상위권 진입 시 링 반짝
-      p.rank = this.state === 'finish' && i && Math.floor(sorted[i-1].localSteps) === Math.floor(p.localSteps)
+      p.rank = i && Math.floor(sorted[i-1].localSteps) === Math.floor(p.localSteps)
         ? sorted[i-1].rank : i + 1;
     });
     this.sorted = sorted;
@@ -281,14 +278,18 @@ export class RaceSim {
   pointMove(obj, points, dt, snap) {
     const racing = this.state === 'race';
     const elapsed = racing ? this.stateTime : this.state === 'finish' ? this.duration : 0;
-    if (this.typing) moveTyping(obj, points, dt, snap, elapsed, racing);
+    if (this.typing) {
+      // 인원 많은 팀도 같은 축척으로 부드럽게 추월한다. 점수와 순위는 합산값 그대로다.
+      const scale = this.teamMode ? Math.max(1, this.players.length / this.squads.length) : 1;
+      moveTyping(obj, points / scale, dt, snap, elapsed, racing);
+    }
     else moveMath(obj, points, dt, snap, elapsed, racing, this.teamMode);
   }
 
   pointRun(dt, snap = false) {
     const racing = this.state === 'race', finished = this.state === 'finish';
     for (const p of this.players) {
-      p.steps = this.typing ? p.localSteps : p.localSteps + p.stars;
+      p.steps = Math.floor(p.localSteps) + p.stars;
       this.pointMove(p, p.steps, dt, snap);
       if (racing) p.pose = 'run';
       p.glow = p.boost;
@@ -319,11 +320,11 @@ export class RaceSim {
     for (const s of this.squads) {
       let sum = 0, stars = 0;
       for (const p of s.members) {
-        p.steps = this.typing ? p.localSteps : Math.floor(p.localSteps) + p.stars;
+        p.steps = Math.floor(p.localSteps) + p.stars;
         sum += p.steps; stars += p.stars;
       }
-      // 반올림은 표시할 때만 한다. 1/3과 3/10은 같은 등수가 아니다.
-      s.localSteps = this.typing ? sum / s.members.length : sum;
+      // 모든 팀은 개인별 표시 기여도를 더한다. 팀 인원수는 점수에 관여하지 않는다.
+      s.localSteps = sum;
       s.stars = this.typing ? 0 : stars;
       if (this.math || this.typing) this.pointMove(s, s.localSteps, dt, snap);
       else {
