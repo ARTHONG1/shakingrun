@@ -107,7 +107,7 @@ test('네 모험과 각성·학급 축하: 양 끝 차선·최저 화질·편안
   }
 });
 
-test('실제 마지막 동작만 감속하고 셔터를 유지한다. 재시작하고 다시 그리거나 기록이 없으면 사진을 숨긴다',()=>{
+test('실제 마지막 동작만 감속하고 셔터를 유지한다. 기록이 없거나 멈춘 경우에도 결승 배치로 촬영한다',()=>{
   for (const [n,teams] of [[6,1],[40,8]]) {
     const ctx = setup(n,teams), {sim,scene}=ctx;
     const highlights = new Highlights(), frames=[];
@@ -123,6 +123,13 @@ test('실제 마지막 동작만 감속하고 셔터를 유지한다. 재시작�
     assert.ok(frames[0]<frames[1] && frames[1]<frames[2] && frames[2]-frames[0]<.65);
     assert.deepEqual(sim.players.map(p=>p.localSteps),scores);
     photo.stop();assert.equal(scene.getObjectByName('photo-gold').visible,false);
-    photo.dispose();
+    highlights.reset();
+    for (const p of sim.players) p.speed = 0;
+    assert.ok(photo.start(true));
+    photo.render(.05,SHUTTER); photo.render(.05,SHUTTER + .3);
+    assert.equal(frames.length,4);
+    assert.equal(frames.at(-1),sim.duration);
+    assert.deepEqual(sim.players.map(p=>p.localSteps),scores);
+    photo.stop(); photo.dispose();
   }
 });

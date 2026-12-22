@@ -331,6 +331,7 @@ export class HUD {
       el.append(label, award.names.join(' · '));
       podium.append(el);
     }
+    this.onPodium?.();
     podium.classList.add('show');
   }
 }

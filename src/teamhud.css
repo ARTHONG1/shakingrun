@@ -1,5 +1,6 @@
-/* 팀전은 개인 순위와 아이템·피버 안내 대신 한 장의 팀 전광판만 쓴다. */
-#hud:is(.team-mode, .math-mode) :is(#fever, #santaBanner, #itemFeed, #itemLegend),
+/* 흔들기 팀전도 개인 아이템을 사용하되 피버는 없다. */
+#hud.team-mode #fever,
+#hud.math-mode :is(#fever, #santaBanner, #itemFeed, #itemLegend),
 #hud.math-mode :is(#btnItems, .row .it),
 #hud:not([data-state="race"]) .sled-tags { display: none; }
 

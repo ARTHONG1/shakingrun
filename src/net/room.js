@@ -34,7 +34,7 @@ export class Room {
     this.typing = null;
     this.progressDirty = false;
     this.choosing = !!session.chooseMode;
-    this.soloItems = items?.on ?? true;
+    this.shakeItems = items?.on ?? true;
     this.stateAt = Date.now();
     this.lastState = sim.state;
     this.sendT = 0;
@@ -84,21 +84,21 @@ export class Room {
     // 구버전의 자동 색상 그룹은 실제 팀전이 아니므로 개인전으로 이어간다.
     this.teams = s.teamMode && Number.isInteger(s.teams) && s.teams >= 2 && s.teams <= 8 ? s.teams : 1;
     this.choosing = !!s.choosing && !s.players.length && s.state === 'intro';
-    this.soloItems = s.soloItems ?? s.itemsOn ?? true;
+    this.shakeItems = s.itemsOn ?? s.soloItems ?? true;
     this.round = s.round;
     this.math = P.validMath(s.math) ? s.math : null;
     for (const p of s.players) this.players.set(p.id, { ...p, team: p.team >= 0 && p.team < this.teams ? p.team : 0,
-      score: this.teams > 1 ? p.raw : p.score, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
+      score: p.score ?? p.raw, seen: -Infinity, last: performance.now() - Math.max(0, Date.now() - s.at) });
     this.order = s.players.map((p) => p.id);
     this.sim.timeLeft = this.sim.duration = this.math?.duration ?? (SHAKE_TIMES.includes(s.duration) ? s.duration : DEFAULT_TIME);
-    if (this.items && !this.math && this.teams === 1) { this.items.on = this.soloItems; this.items.load(s.items); }
-    else this.items?.setOn(false);
+    this.items?.setOn(!this.math && this.shakeItems);
     this.applyRoster();
     let el = Math.max(0, (Date.now() - s.stateAt) / 1000);
     if (s.state === 'countdown' && el >= 4) { s.state = 'race'; el -= 4; }
     this.stateAt = Date.now() - el * 1000;
     if (s.state === 'race' && el >= this.sim.duration) this.sim.resume('finish', el - this.sim.duration);
     else if (s.state !== 'intro') this.sim.resume(s.state, el);
+    if (this.items?.on && this.sim.state === 'race') this.items.load(s.items);
     this.stateAt = Date.now() - this.sim.stateTime * 1000;
     this.lastState = this.sim.state;
   }
@@ -107,7 +107,7 @@ export class Room {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         at: Date.now(), name: this.name, code: this.code, tag: this.tag, round: this.round, teams: this.teams, duration: this.sim.duration,
-        teamMode: this.teams > 1, choosing: this.choosing, soloItems: this.soloItems, math: this.math,
+        teamMode: this.teams > 1, choosing: this.choosing, itemsOn: this.shakeItems, math: this.math,
         state: this.sim.state, stateAt: this.stateAt, items: this.items?.dump(),
         players: this.order.map((id) => { const p = this.players.get(id); const sp = this.simP(id); return { id, name: p.name, team: p.team, raw: p.raw, quiz:p.quiz, score: sp ? sp.localSteps : p.score }; }),
       }));
@@ -160,7 +160,7 @@ export class Room {
     this.math = math;
     this.sim.timeLeft = this.sim.duration = math?.duration ?? duration;
     this.choosing = false;
-    this.items?.setOn(!math && !typing && n === 1 && this.soloItems);
+    this.items?.setOn(!math && !typing && this.shakeItems);
     this.applyRoster(); this.save(); this.broadcast();
     return true;
   }
@@ -168,6 +168,7 @@ export class Room {
     if (this.typing && this.sim.state !== 'intro') return;
     if (!this.players.delete(id)) return;
     this.order = this.order.filter((x) => x !== id);
+    this.items?.remove?.(id);
     this.link.publish(P.topicDown(this.code), P.kick(id, 0, this.tag));
     this.applyRoster(); this.save(); this.sendT = 0;
   }
@@ -227,10 +228,15 @@ export class Room {
       if (m.raw > Math.ceil(12 * elapsed) + 6 || d > Math.ceil(12 * (now - p.last) / 1000) + 6) return;
       p.raw += d; p.last = now;
       const sp = this.simP(m.id);
-      if (sp) sp.localSteps = this.sim.teamMode ? p.raw : sp.localSteps + d * (this.sim.fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
+      // raw는 폰의 중복 검사용 누적 횟수다. 개인별 보정 점수에 새로 들어온 횟수만 더한다.
+      const fever = !this.sim.teamMode && this.sim.fever;
+      if (sp) p.score = sp.localSteps += d * (fever ? 2 : 1) * (this.items?.mult(m.id) ?? 1);
     } else if (m.t === 4 && p && !this.math && !this.typing) { // USE: 폰의 아이템 버튼
       p.seen = now;
-      if (!this.sim.teamMode && m.round === this.round) this.items?.use(m.id, m.item);
+      if (m.round === this.round && this.items?.use(m.id, m.item)) {
+        p.score = this.simP(m.id).localSteps;
+        this.progressDirty = true;
+      }
     } else if (m.t === 3) {
       if (!p) return this.waiting.delete(m.id);
       p.seen = -Infinity; // BYE: 출발 뒤에는 명단 유지
@@ -303,14 +309,14 @@ export class Room {
   /** 산타 등장·공격 결과 같은 순간 소식 */
   sendEvent(kind, item, ids) { this.link.publish(P.topicDown(this.code), P.event(this.round, kind, item, ids, this.tag)); }
   setItems(on) {
-    if (this.sim.teamMode || this.math || this.typing) return;
-    this.soloItems = on; this.items?.setOn(on); this.save();
+    if (this.math || this.typing) return;
+    this.shakeItems = on; this.items?.setOn(on); this.save();
   }
   broadcast() {
     const sim = this.sim;
     const stamp = Date.now();
     const list = (sim.sorted || sim.players).map((sp, i) => {
-      const entry = { id:sp.id, rank:sim.state === 'finish' && !sim.teamMode ? sp.rank : i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
+      const entry = { id:sp.id, rank:sim.teamMode || sim.state === 'finish' ? sp.rank : i+1, team:sp.teamIdx, raw:Math.floor(sp.localSteps) };
       if (this.math) {
         const q = this.players.get(sp.id).quiz;
         Object.assign(entry,{ rank:sp.rank, seq:q.seq, seed:q.seed, streak:q.streak, stars:sp.stars, review:q.review, wait:q.until-stamp });

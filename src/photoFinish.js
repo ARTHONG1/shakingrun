@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 
-export const SHUTTER = 1.2;
+export const SHUTTER = .8;
 const SPAN = .6, smooth = THREE.MathUtils.smoothstep;
 
 // Highlights의 10Hz 기록 중 끊기지 않은 마지막 구간만 읽는다. finish 중에는 슬롯이 바뀌지 않는다.
-// highlights.js의 비공개 형식이 달라지면 기존 인트로로 돌아간다. 점수·순위는 복사하지 않는다.
+// highlights.js의 비공개 형식이 달라지면 결승 좌표를 사용한다. 점수·순위는 복사하지 않는다.
 const STRIDE = 20;
 function tail(tape, sim) {
   if (!tape?.matches(sim)) return null;
@@ -45,12 +45,12 @@ function tail(tape, sim) {
 }
 
 // 결승 판정이 아니라 서로 나란히 달리는 순간을 찾는다. 셔터 순간 얼굴을 가릴 방향은 피한다.
-function compose(frame, team) {
+function compose(frame, team, still = false) {
   const radius = team ? 6.3 : 4.85, angle = team ? 1.11 : .77;
   let focus, side, best = -Infinity, front = -Infinity;
   for (const p of frame.players) front = Math.max(front,p.dist);
   for (const p of frame.players) {
-    if (p.speed < .3) continue;
+    if (!still && p.speed < .3) continue;
     for (let s = -1; s <= 1; s += 2) {
       const yaw = p.yaw + s * angle, x = Math.sin(yaw), z = Math.cos(yaw);
       let score = Math.min(p.speed, 10) * .22 - Math.max(0, -s*p.lat) * 2 - Math.min(6,(front-p.dist)*.17);
@@ -123,10 +123,23 @@ function makeGold(scene) {
 export function createPhotoFinish({ scene, camera, renderer, sim, highlights, renderRace }) {
   const gold = makeGold(scene);
   let sample, shot, width, height;
-  function start() {
+  // 기록이 짧거나 결승 직전에 멈춘 경우에도 실제 배치로 한 장을 남긴다.
+  function start(calm) {
+    if (sim.state !== 'finish' || !sim.players.length) return false;
     sample = tail(highlights.tape,sim);
     shot = sample && compose(sample(1),sim.teamMode);
-    if (!shot) sample = null;
+    if (!shot) {
+      const copies = new Map(sim.players.map(p => [p, {...p}]));
+      const players = [...copies.values()];
+      const squads = sim.squads.map(s => ({ ...s, members:s.members.map(p => copies.get(p)) }));
+      const frame = {players, squads, time:sim.duration, look:new THREE.Vector3()};
+      shot = compose(frame,sim.teamMode,true);
+      sample = () => frame;
+    }
+    if (calm && shot) {
+      const frame = sample(1);
+      sample = () => frame;
+    }
     width = height = -1;
     return !!shot;
   }

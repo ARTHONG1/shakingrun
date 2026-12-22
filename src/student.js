@@ -282,7 +282,7 @@ function recv(b) {
     if (m.t === 14) { roomName = m.name || ''; netText(); return; }
     if (!me) return;
     if (m.t === 11 && m.id === me.id) return leave(m.why === 2 ? '선생님이 방을 종료했어요.' : m.why ? '새 방의 QR을 다시 찍어 주세요.' : '선생님이 명단에서 뺐어요.');
-    if (typing || math !== null || me.teams !== 1 || !listed || st !== 2) return;
+    if (typing || math !== null || !listed || st !== 2) return;
     if (m.t === 12) gotItems(m);
     else if (m.t === 13) gotEvent(m);
     return;
@@ -326,7 +326,7 @@ function recv(b) {
   }
   const team = mine ? mine.team : m.teams === 1 ? 0 : me.team;
   if (me.teams !== m.teams || me.team !== team) {
-    if (m.teams > 1) clearItems();
+    clearItems();
     me.teams = m.teams; me.team = team; save();
   }
   if (!typing && !math && (m.round !== me.round || st !== m.st)) counter.reset();
@@ -357,6 +357,7 @@ function recv(b) {
       const total = totals.get(team), scores = [...totals.values()];
       const rank = 1 + scores.filter(n => n > total).length;
       const tie = scores.filter(n => n === total).length > 1;
+      if (!math) $('ownLabel').textContent = `내 기여 ${mine.raw}회 · 실제 흔든 횟수 ↓`;
       $('teamTotal').textContent = math ? `우리 팀 ${total}점` : `우리 팀 합계 ${total}회`;
       $('rank').textContent = `우리 팀 ${tie ? '공동 ' : ''}${rank}등 / ${totals.size}팀`;
     } else {
@@ -398,7 +399,7 @@ function gotItems(m) {
     const b = $('bItem');
     if (it) {
       const d = ITEMS[it];
-      b.querySelector('.e').textContent = d.e; b.querySelector('.n').textContent = d.n; b.querySelector('.d').textContent = d.d;
+      b.querySelector('.e').textContent = d.e; b.querySelector('.n').textContent = d.n; b.querySelector('.d').textContent = me.teams > 1 && d.team || d.d;
       b.style.setProperty('--c', d.c);
       b.classList.remove('new'); void b.offsetWidth; b.classList.add('on', 'new');
       if (!myItem) { toast(`🎁 선물! ${d.e} ${d.n}`); buzz([60, 40, 60, 40, 120]); }
@@ -425,7 +426,7 @@ function gotEvent(m) {
   else if (mine && m.kind === P.EV.star) { toast('⭐ 별이 튕겨냈다!'); buzz(60); }
 }
 $('bItem').onclick = () => {
-  if (typing || math !== null || !myItem || st !== 2 || !link || me?.teams !== 1) return;
+  if (typing || math !== null || !myItem || st !== 2 || !link || !me) return;
   if (!listed || !validTag(me.tag) || seenAt == null || !link.publish(P.topicUp(me.room), P.use(me.id, me.round, myItem, me.tag))) {
     return toast('연결되면 다시 눌러 주세요.');
   }

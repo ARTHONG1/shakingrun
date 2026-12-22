@@ -93,7 +93,7 @@ const sledView = {
 function syncMode() {
   if (sim.teamMode) sleds ??= new TeamSleds(scene, sledView);
   runners.tags.visible = !sim.teamMode;
-  document.getElementById('btnItems').hidden = sim.teamMode || !!sim.math || !!sim.typing;
+  document.getElementById('btnItems').hidden = !!sim.math || !!sim.typing;
   itemHud.render();
 }
 const runners = new Runners(MAX_PLAYERS);
@@ -111,7 +111,7 @@ const hud = new HUD(sim, TEAMS);
 
 // --- 아이템전: 산타가 정해진 시간마다 선물을 떨어뜨린다(?items=0 끔, ?items=1 켬; 없으면 저장된 방 설정)
 const highlights = new Highlights();
-const items = new Items(sim, { on: !sim.teamMode && params.get('items') !== '0', auto: DEMO });
+const items = new Items(sim, { on: params.get('items') !== '0', auto: DEMO });
 const fx = new ItemFX(scene, sim, items, director);
 const itemHud = new ItemHUD(sim, items, hud);
 items.listen((ev) => { fx.on(ev); itemHud.on(ev); highlights.event(ev); });
@@ -178,6 +178,7 @@ const quality = new Quality();
 const refreshBroadcast = broadcast(sim, director, hud, quality, resize);
 const ceremony = createCeremony({sim,renderer,runners,scene,camera,highlights,renderRace});
 hud.resultsReady = () => ceremony.done;
+hud.onPodium = ceremony.addReview;
 const rush = createRush(scene,track,camera);
 const festival = createFestival({scene,track,sim,props,sky,camera});
 const daylight = createDaylight({scene,sky,sun,fill,props,track,camera});
@@ -261,14 +262,14 @@ hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
 home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
 
 function toggleItems() {
-  if (sim.teamMode || sim.math || sim.typing || room?.choosing || sim.state === 'race') return;
+  if (sim.math || sim.typing || room?.choosing || sim.state === 'race') return;
   if (room) room.setItems(!items.on); else items.setOn(!items.on);
   itemHud.render();
 }
 itemHud.onToggle = toggleItems;
 
 addEventListener('keydown', (e) => {
-  if (room?.choosing || document.getElementById('resources').open || (e.key === ' ' && e.target.matches('button,summary'))) return;
+  if (room?.choosing || document.getElementById('bestCut').open || document.getElementById('resources').open || (e.key === ' ' && e.target.matches('button,summary'))) return;
   if (e.repeat || !hud.entered || e.target.matches('input,select,textarea') || (e.key === 'Enter' && e.target.matches('button,summary')) || (e.key === ' ' && panel.contains(e.target))) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); hud.enter(); startRace(); }
@@ -307,7 +308,7 @@ function frame(now = performance.now()) {
   const calmAwards = director.reduced || (quality.level === 5 && quality.fps < 20);
   const before = ceremony.phase;
   const onStage = ceremony.update(dt, time, quality.level, calmAwards);
-  if (ceremony.phase === 'freeze' && before === 'photo') audio.adventureCue('shutter');
+  if (ceremony.phase === 'freeze' && before !== 'freeze') audio.adventureCue('shutter');
   if (sim.typing && sim.state === 'finish' && ceremony.done && !resultExpiry) {
     resultExpiry = setTimeout(resetRace, 30000);
   }

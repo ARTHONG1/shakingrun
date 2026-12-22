@@ -104,6 +104,9 @@
     .glass { padding: 16px 14px; gap: 10px; }
     #msg { font-size: 18px; }
     #player { padding-top: 8px; }
+    #vPlay:has(#bItem.on) { gap: 6px; padding-block: 10px; }
+    #vPlay:has(#bItem.on) #big { font-size: 58px; }
+    #ownLabel { font-size: 14px; margin-bottom: 0; }
     #bItem { padding: 9px; }
     #bItem .e { font-size: 42px; }
   }
@@ -177,7 +180,7 @@
       </div>
     </div>
     <div id="fx"></div>
-    <button id="bItem"><span class="e"></span><span class="n"></span><span class="d"></span><span class="tap">눌러서 쓰기!</span></button>
+    <button id="bItem"><span class="e"></span><span class="n"></span><span class="d"></span><span class="tap">잠깐 멈추고 눌러서 쓰기!</span></button>
     <button id="bMotion" hidden>흔들기 센서 켜기</button>
     <div class="warn" id="pWarn"></div>
   </section>

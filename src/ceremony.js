@@ -220,8 +220,25 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
   const photo = createPhotoFinish({scene,camera,renderer,sim,highlights,renderRace});
   // 기존 암전막 아래, 건너뛰기 버튼과 같은 영화 화면 안에 둔다.
   hud.querySelector('#movie').insertAdjacentHTML('afterbegin', `<div class="finish-print">
-    <span>설원 그랑프리</span><div><span>오늘의 명장면</span><b>포토 피니시</b></div>
+    <span>설원 그랑프리</span><div><span>포토 피니시</span><b>오늘의 베스트컷</b></div>
   </div>`);
+  // 교사 화면의 3D 장면 한 장만 다음 경기 전까지 보관한다. 학생 화면·명단은 담지 않는다.
+  const viewer = document.createElement('dialog');
+  viewer.id = 'bestCut';
+  viewer.setAttribute('aria-label','오늘의 베스트컷');
+  viewer.innerHTML = `<canvas></canvas><strong>오늘의 베스트컷</strong>
+    <form method="dialog"><button autofocus>닫기 ×</button></form>`;
+  document.body.append(viewer);
+  const still = viewer.querySelector('canvas');
+  still.width = still.height = 0;
+  const review = document.createElement('button');
+  review.type = 'button'; review.id = 'reviewCut'; review.textContent = '📷 베스트컷 다시 보기';
+  review.onclick = () => viewer.showModal();
+  function capture() {
+    const canvas = renderer.domElement, scale = Math.min(1,1920 / Math.max(canvas.width,canvas.height));
+    still.width = Math.round(canvas.width * scale); still.height = Math.round(canvas.height * scale);
+    still.getContext('2d').drawImage(canvas,0,0,still.width,still.height);
+  }
   const badges = [runners.tags,runners.ring,runners.bib,runners.bibBack];
   let plan, visibility, version, lastPage, skipped = false, settledLevel = -1;
   let lastTime = -1, phase = '', cuts = [], current, revealed, calm, raced = false;
@@ -300,6 +317,8 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
       results.classList.remove('show'); titles.hide(); ceremonyCue('stop');
     }
     if (sim.typing) results.replaceChildren();
+    if (viewer.open) viewer.close();
+    review.remove(); still.width = still.height = 0;
     photo.stop(); highlights.reset(); cuts = []; plan = current = null; phase = '';
     skipped = raced = false; lastTime = -1;
   }
@@ -318,20 +337,23 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
       calm = reduced;
       if (!raced || age >= SETTLE) skipped = true;
       version = sim.rosterVersion;
-      phase = !calm && !skipped && age < .25 && photo.start() ? 'photo' : 'intro';
+      phase = !skipped && photo.start(calm) ? 'photo' : 'intro';
+      hud.querySelector('#movie').classList.toggle('calm',calm);
       titles.enter(phase);
       if (!skipped) ceremonyCue('intro');
     }
     for (const mesh of badges) mesh.visible = false;
     if (phase === 'photo' || phase === 'freeze') {
-      if (age >= SETTLE || skipped || reduced || version !== sim.rosterVersion || !highlights.tape) {
+      if (age >= SETTLE || skipped || version !== sim.rosterVersion) {
         photo.stop();
-        if (reduced) calm = true;
         if (age < SETTLE) { phase = 'intro'; titles.enter(phase); }
       } else {
-        if (phase === 'photo' && age >= SHUTTER) { phase = 'freeze'; titles.enter(phase); }
-        titles.animate('intro',age / SETTLE,false);
-        photo.render(dt,age);
+        if (reduced) calm = true;
+        const shutter = phase === 'photo' && (calm || age >= SHUTTER);
+        if (shutter) { phase = 'freeze'; titles.enter(phase); }
+        titles.animate('intro',age / SETTLE,calm);
+        photo.render(dt,calm ? SHUTTER : age);
+        if (shutter) capture();
         return true;
       }
     }
@@ -384,9 +406,9 @@ export function createCeremony({ sim, renderer, runners, scene, camera, highligh
   }
 
   function dispose() {
-    reset(); release(); photo.dispose(); hero.dispose(); titles.dispose(); frame.remove();
+    reset(); release(); photo.dispose(); viewer.remove(); hero.dispose(); titles.dispose(); frame.remove();
   }
-  return { update, skip, reset, dispose, get active() { return !!visibility; },
+  return { update, skip, reset, dispose, addReview() { if (still.width) results.prepend(review); }, get active() { return !!visibility; },
     get skipped() { return skipped; }, get phase() { return phase; },
     get rank() { return current?.group?.rank; }, get done() { return phase === 'results'; } };
 }

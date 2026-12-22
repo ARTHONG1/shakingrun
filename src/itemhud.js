@@ -10,12 +10,18 @@ export class ItemHUD {
     this.banner = $('santaBanner'); this.feed = $('itemFeed'); this.btn = $('btnItems'); this.legend = $('itemLegend');
     this.onToggle = null;
     this.btn.onclick = () => this.onToggle?.();
-    this.legend.innerHTML = ITEMS.filter(Boolean).map((it) => `<span title="${it.d}"><b>${it.e}</b>${it.n}<i>${it.d}</i></span>`).join('');
     this.t = 0; this.v = -1; this.bannerT = 0;
     this.render();
   }
   render() {
     const on = this.items.on;
+    if (this.teamMode !== !!this.sim.teamMode) {
+      this.teamMode = !!this.sim.teamMode;
+      this.legend.innerHTML = ITEMS.filter(Boolean).map(it => {
+        const desc = this.teamMode && it.team || it.d;
+        return `<span title="${desc}"><b>${it.e}</b>${it.n}<i>${desc}</i></span>`;
+      }).join('');
+    }
     this.btn.textContent = on ? '🎁 아이템전 켬' : '🎁 아이템전 끔';
     this.btn.classList.toggle('on', on);
     document.getElementById('hud').classList.toggle('items', on);

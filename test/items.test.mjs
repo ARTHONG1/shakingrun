@@ -88,4 +88,29 @@ function run(sim, items, to) { while (sim.stateTime < to) { sim.stateTime = Math
   assert(it2.held(2) === STAR && it2.flags(3) & FX.shield, 'dump/load 복구');
 }
 
+// 6) 팀전: 이미 가진 아이템은 보존하고 착지 때 빈손인 팀원 모두에게 준다.
+{
+  const sim = fakeSim(6), items = new Items(sim), events = [];
+  Object.assign(sim, { teamMode: true, squads: [{}, {}], state: 'race' });
+  sim.players.forEach((p,i) => { p.teamIdx = Math.floor(i / 3); p.rank = p.teamIdx + 1; });
+  items.listen(e => events.push(e));
+  items.s(1).it = COOKIE; items.s(2).it = SHIELD;
+  items.roll = (rank,n) => n === 2 ? (rank === 1 ? SLEIGH : STAR) : 0;
+  run(sim, items, 10 + RELEASE + 0.01);
+  assert(events.at(-1).gifts.length === 4, '팀전: 보유자 둘을 빼고 전원에게 선물 놓기');
+  items.use(1, COOKIE);
+  sim.players.push({ id: 7, teamIdx: 1, rank: 2, localSteps: 0 });
+  run(sim, items, 10 + LAND + 0.01);
+  assert(sim.players.map(p => items.held(p.id)).join() === [SLEIGH, SHIELD, SLEIGH, STAR, STAR, STAR, STAR].join(), '팀 순위별 지급: 착지 전 사용·늦은 입장도 포함, 기존 방패 유지');
+  assert(new Set(events.at(-1).gifts.map(g => g.id)).size === 6, '팀전: 중복 지급 없음');
+  const attack = (id, item) => {
+    items.s(id).it = item; items.use(id, item);
+    return events.at(-1).hits.map(h => h.id).join();
+  };
+  items.use(2, SHIELD);
+  assert(attack(3,SNOWBALL) === '4' && (items.flags(2) & FX.shield), '선두 팀 눈덩이: 앞 팀원과 방패 건너뛰기');
+  assert(attack(7,SNOWBALL) === '3', '후위 팀 눈덩이: 가까운 상대 한 명만 공격');
+  assert(attack(1,BLIZZARD) === '4,5,6' && (items.flags(2) & FX.shield), '눈보라: 선두 팀이 써도 같은 팀은 제외하고 상대 세 명만 공격');
+}
+
 console.log('모든 아이템 검사 통과');

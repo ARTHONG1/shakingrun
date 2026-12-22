@@ -139,9 +139,16 @@ async (page) => {
       await cap(`경기 시간 1분 30초 → ${shakeLabel} 변경 확인`,1);
     }
     await t.locator('#lbName').filter({hasText:'설원 3반'}).waitFor();
-    if (teamRace || mathRace) {
+    if (mathRace) {
       await t.keyboard.press('i');
-      if (await t.evaluate(() => window.__game.items.on) || await t.locator('#btnItems').isVisible()) throw Error('팀전 아이템 노출');
+      if (await t.evaluate(() => window.__game.items.on) || await t.locator('#btnItems').isVisible()) throw Error('수학 아이템 노출');
+    } else if (teamRace) {
+      if (!await t.locator('#btnItems.on').isVisible()) throw Error('팀전 아이템 버튼 없음');
+      await press(t.locator('#btnItems'));
+      if (await t.evaluate(() => window.__game.items.on)) throw Error('팀전 아이템 끄기 실패');
+      await press(t.locator('#btnItems'));
+      // 지급 시각·전송·사용은 실경기 그대로, 추첨 결과만 쿠키(+15)로 고정.
+      await t.evaluate(() => { window.__game.items.roll = () => 2; });
     }
     const studentUrl = await t.evaluate(() => window.__game.room.studentUrl);
     const code = await t.evaluate(() => window.__game.room.code);
@@ -395,19 +402,43 @@ async (page) => {
     await cap('코드·새로고침·QR 재입장 · 24/16/8회 유지', 1); await wait(1000);
 
     if (teamRace) {
+      await Promise.all(ps.map(p => p.locator('#bItem.on').waitFor({timeout:15000})));
+      await capture('gift',true);
+      await Promise.all([0,2].map(i => press(ps[i].locator('#bItem'))));
+      await t.waitForFunction(() => window.__game.sim.squads.map(q=>q.localSteps).join() === '62,16',null,{timeout:5000});
+      await Promise.all([0,2].map(i => ps[i].waitForFunction(raw =>
+        document.querySelector('#teamTotal').textContent === '우리 팀 합계 62회' &&
+        document.querySelector('#ownLabel').textContent.includes(`내 기여 ${raw+15}회`) && window.__s.me.raw === raw,
+        first[i],{timeout:5000})));
+      await cap('전원 지급 · 같은 팀 쿠키 2개로 32 + 15 + 15 = 62회',1);
+      await capture('sum',true);
       await t.reload(); await t.__fit();
       await t.waitForFunction(() => window.__game?.sim?.teamMode && window.__game.sim.timeLeft < 10 && window.__game.sim.state === 'race',null,{timeout:30000});
       await ps[1].waitForFunction(() => document.querySelector('#teamTotal').textContent.includes('16회'));
-      if (await t.evaluate(() => window.__game.sim.fever || window.__game.items.on)) throw Error('복구 후 피버 또는 아이템 활성');
+      if (await t.evaluate(() => window.__game.sim.fever || !window.__game.items.on || window.__game.sim.squads[0].localSteps !== 62 ||
+        !window.__game.items.held(window.__game.sim.players[1].id))) throw Error('복구 후 피버·선물·점수 오류');
       await shake(ps[2], 4, 230);
+      await t.locator('#movie[data-phase=freeze] .finish-print b').waitFor({timeout:15000});
+      await capture('freeze');
       await t.locator('#podium.show .squad-row').first().waitFor({timeout:35000});
       const scores = await t.locator('#podium .squad-row b').allTextContents();
-      if (scores.join() !== '36회,16회' || errors.length) throw Error('팀 최종 결과 '+scores+' '+errors);
-      await cap('팀전 · 3팀 36회 / 1팀 16회 · 교사와 학생 복구 확인',1);
+      if (scores.join() !== '66회,16회' || errors.length) throw Error('팀 최종 결과 '+scores+' '+errors);
+      await cap('팀전 · 3팀 66회 / 1팀 16회 · 교사와 학생 복구 확인',1);
       await capture('finish',true);
+      await press(t.locator('#reviewCut'));
+      await t.locator('#bestCut[open]').waitFor({timeout:3000});
+      if (!await t.locator('#bestCut canvas').evaluate(c => {
+        const pixels = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+        const colors = new Set();
+        for (let i=0;i<pixels.length;i+=400) colors.add(pixels[i]);
+        return colors.size > 32;
+      })) throw Error('베스트컷 빈 화면');
+      await capture('review');
+      await t.keyboard.press('Escape');
       await t.keyboard.press('r');
       await t.waitForFunction(() => window.__game.sim.squads.length === 2 && window.__game.sim.squads.every(q => q.localSteps === 0));
       if (!await t.evaluate(d=>window.__game.sim.duration===d && window.__game.sim.timeLeft===d,shakeTime)) throw Error('재경기 시간 복구 오류');
+      if (await t.locator('#bestCut canvas').evaluate(c => c.width)) throw Error('이전 경기 사진 잔류');
       return '통과 (팀전)\n' + log.join('\n');
     }
 

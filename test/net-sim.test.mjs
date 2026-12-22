@@ -11,9 +11,9 @@ import { RaceSim, MATH_PACE } from '../src/sim.js';
 import { TOPICS, question } from '../src/math.js';
 
 import { SHAKE_TIMES, feverSeconds, durationLabel, clockText } from '../src/timing.js';
-import { dropTimes, LAND } from '../src/items.js';
+import { Items, SLEIGH, COOKIE, BLIZZARD, STAR, SHIELD, FX, dropTimes, LAND } from '../src/items.js';
 
-function classroom(t) {
+function classroom(t, withItems = false) {
   const epoch = 1700000000000;
   t.mock.timers.enable({ apis: ['Date','setTimeout','setInterval'], now:epoch });
   t.mock.method(performance, 'now', () => Date.now()-epoch);
@@ -58,9 +58,9 @@ function classroom(t) {
   });
   const sim = new RaceSim(new Track(), () => 0, [], 1);
   sim.online = true;
-  let teacher = new Room(sim, { session:{ code:'1234', tag:17, name:'3반' } });
+  let teacher = new Room(sim, { items: withItems ? new Items(sim) : undefined, session:{ code:'1234', tag:17, name:'3반' } });
   const advance = ms => {
-    for (let i = 0; i < ms; i += 50) { t.mock.timers.tick(50); sim.update(.05); teacher.update(); }
+    for (let i = 0; i < ms; i += 50) { t.mock.timers.tick(50); sim.update(.05); teacher.items?.update(); teacher.update(); }
   };
   return { advance, teacher, sim, options, el, sockets };
 }
@@ -138,6 +138,70 @@ test('팀 선택, 재입장, 공동 순위, 막판 누적 합계, 교사 복구�
   assert.equal(restored.teams,4); restored.link.stop();
   const old = new Room(new RaceSim(new Track(),()=>0), {session:{...savedRoom(),teamMode:undefined,resume:true}});
   assert.equal(old.teams,1); assert.ok(old.sim.players.every(p=>p.teamIdx===0)); old.link.stop();
+});
+
+test('팀 아이템: 개인별 보정·중복 차단·순위 방송·교사 복구·재입장', t => {
+  const {teacher:r, sim:s, advance} = classroom(t,true);
+  assert.ok(r.setTeams(3,null,15));
+  for (const id of [1,2,3,4]) r.recv(P.hello(id,id%2,'학생'+id,17));
+  s.startCountdown(); advance(12000);
+  assert.ok(s.players.every(p => r.items.held(p.id)));
+  assert.deepEqual(s.sorted.map(p => p.id),[2,4,1,3]); // 공동 1등도 팀끼리 묶인다.
+  const use = (id,item) => { r.items.s(id).it = item; r.recv(P.use(id,r.round,item,17)); };
+  use(1,SLEIGH); use(3,COOKIE); use(2,SHIELD); use(4,BLIZZARD);
+  r.recv(P.use(3,r.round,COOKIE,17)); // 같은 사용 패킷이 두 번 와도 +15 한 번
+  for (const id of [1,2,3,4]) r.recv(P.steps(id,r.round,3,17));
+  advance(200);
+  assert.deepEqual(s.players.map(p => p.localSteps),[3,3,16.5,3]); // 썰매 ×2와 눈보라 ×0.5 중첩
+  assert.deepEqual(s.squads.map(q => [q.teamIdx,q.localSteps]),[[1,19],[0,6]]);
+  r.items.s(3).it = STAR;
+  r.recv(P.use(3,r.round-1,STAR,17)); r.recv(P.use(3,r.round,STAR,18));
+  r.recv(P.bye(3,17)); r.save(); r.link.stop();
+  const saved = savedRoom();
+  assert.deepEqual(saved.players.map(p => [p.raw,p.score]),[[3,3],[3,3],[3,16.5],[3,3]]);
+  t.mock.timers.tick(500);
+  const fresh = new RaceSim(new Track(),()=>0), items = new Items(fresh);
+  fresh.online = true;
+  const restored = new Room(fresh,{items,session:{...saved,resume:true}});
+  items.update();
+  restored.recv(P.hello(3,0,'복귀',17)); // 기존 팀과 점수 유지
+  assert.equal(restored.simP(3).teamIdx,1);
+  assert.deepEqual(fresh.squads.map(q => q.localSteps),[19,6]);
+  const sent = [];
+  restored.link.publish = (_,b) => sent.push(P.decode(b));
+  restored.broadcast(); restored.sendItems();
+  assert.deepEqual(sent[0].list.map(p => [p.id,p.rank,p.raw]),[[1,1,3],[3,1,16],[2,2,3],[4,2,3]]);
+  assert.equal(sent.at(-1).on,true);
+  assert.deepEqual(sent.at(-1).list.map(p => [p.item,p.flags]),[[0,FX.boost|FX.slow],[0,FX.shield],[STAR,FX.slow],[0,0]]);
+  const step = (id,n) => restored.recv(P.steps(id,restored.round,n,17));
+  step(3,3); step(3,4); step(3,4);
+  assert.equal(restored.simP(3).localSteps,17);
+  restored.recv(P.use(3,restored.round,STAR,17)); step(3,6);
+  assert.equal(restored.simP(3).localSteps,20);
+  fresh.update(5); items.update();
+  assert.equal(fresh.fever,false); assert.equal(items.mult(1),1); assert.equal(items.mult(3),1);
+  step(1,5); fresh.update(2); items.update();
+  assert.equal(fresh.state,'finish'); assert.equal(fresh.squads[0].localSteps,25);
+  assert.deepEqual(fresh.finalRanking.map(p => p.id),[1,3,2,4]);
+  fresh.reset(); items.update(); restored.update();
+  assert.ok(fresh.players.every(p => !p.localSteps && !items.held(p.id) && !items.flags(p.id)));
+  restored.link.stop();
+});
+
+test('팀 아이템 설정: 개인전과 공유, 수학·타자는 항상 비활성, 끈 상태 복구', t => {
+  const {teacher:r} = classroom(t,true);
+  assert.ok(r.setTeams(2)); r.setItems(false);
+  assert.ok(r.setTeams(1)); assert.equal(r.items.on,false);
+  r.setItems(true); assert.ok(r.setTeams(3)); assert.equal(r.items.on,true);
+  r.items.s(1).it = STAR;
+  assert.ok(r.setTeams(2,{grade:2,topics:[12],tables:[6],level:1,duration:60}));
+  r.setItems(true); assert.equal(r.items.on,false);
+  assert.ok(r.setTeams(2,null,30,{grade:1})); r.setItems(true); assert.equal(r.items.on,false);
+  assert.ok(r.setTeams(2)); assert.equal(r.items.on,true); assert.equal(r.items.held(1),0);
+  r.setItems(false); r.link.stop();
+  const sim = new RaceSim(new Track(),()=>0);
+  const restored = new Room(sim,{items:new Items(sim),session:{...savedRoom(),resume:true}});
+  assert.equal(restored.teams,2); assert.equal(restored.items.on,false); restored.link.stop();
 });
 
 for (const teams of [1,2]) test(`수학 ${teams===1?'개인':'팀'}전: 등속 달리기, 가속, 늦은 입장, 종료`, t => {

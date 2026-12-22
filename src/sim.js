@@ -351,8 +351,9 @@ export class RaceSim {
         if (p.speed > 0.1) p.phase += (1.4 + Math.min(p.speed, 15) * 0.17) * Math.PI * dt;
       }
     }
-    this.sorted.sort((a,b) => a.rank - b.rank || a.num - b.num);
-    if (this.typing && this.state === 'finish') this.finalRanking = this.sorted;
+    // 동점 팀도 썰매 순서대로 묶어 아이템 대상과 결과 화면의 순서를 일치시킨다.
+    this.sorted.sort((a,b) => a.rank - b.rank || a.teamIdx - b.teamIdx || a.num - b.num);
+    if (this.state === 'finish') this.finalRanking = this.sorted;
   }
 
   place(obj, distance, lateral) {

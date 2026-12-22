@@ -1,4 +1,4 @@
-// 아이템전: 정해진 시간마다 산타가 선물을 뿌려 절반 정도가 아이템을 받고, 학생은 폰 버튼으로 쓴다.
+// 아이템전: 정해진 시간마다 산타가 선물을 뿌리고(개인전은 절반, 팀전은 빈손인 전원), 학생은 폰 버튼으로 쓴다.
 // 판정은 교사 PC가 한다(이 파일은 three.js 없이 순수 로직 — 학생 폰도 표만 가져다 쓴다).
 
 export const SLEIGH = 1, COOKIE = 2, SNOWBALL = 3, BLIZZARD = 4, SHIELD = 5, STAR = 6;
@@ -6,8 +6,8 @@ export const ITEMS = [
   null,
   { e: '🦌', n: '루돌프 썰매', d: '5초 동안 흔들기 ×2', c: '#ff5a5a' },
   { e: '🍪', n: '진저 쿠키', d: '바로 +15걸음', c: '#e0a060' },
-  { e: '❄️', n: '눈덩이', d: '바로 앞 친구 3초 느리게', c: '#9fe0ff', atk: true },
-  { e: '🌨️', n: '눈보라', d: '1~3등 4초 느리게', c: '#c9e6ff', atk: true },
+  { e: '❄️', n: '눈덩이', d: '바로 앞 친구 3초 느리게', team: '상대 1명 3초 느리게', c: '#9fe0ff', atk: true },
+  { e: '🌨️', n: '눈보라', d: '1~3등 4초 느리게', team: '상대 최대 3명 4초 느리게', c: '#c9e6ff', atk: true },
   { e: '🍬', n: '사탕 방패', d: '공격 한 번 막기', c: '#ff7fb0' },
   { e: '⭐', n: '크리스마스 별', d: '4초 무적 + 흔들기 ×1.5', c: '#ffd36b' },
 ];
@@ -70,12 +70,22 @@ export class Items {
     const f = this.flags(id);
     return (f & FX.boost ? 2 : 1) * (f & FX.star ? 1.5 : f & FX.slow ? 0.5 : 1);
   }
+  remove(id) { if (this.st.delete(id)) this.bump(); }
   clear() { this.st.clear(); this.pending = null; this.done = new Set(); this.bump(); }
   setOn(on) { this.on = on; if (!on) this.clear(); this.bump(); }
 
-  /** 새로고침 복구용 */
-  dump() { return [...this.st].filter(([, s]) => s.it || s.shield).map(([id, s]) => [id, s.it, s.shield ? 1 : 0]); }
-  load(arr) { for (const [id, it, sh] of arr || []) Object.assign(this.s(id), { it, shield: !!sh }); this.bump(); }
+  /** 효과의 만료 시각은 경기 시작 기준이라 새로고침 중에도 시간이 흐른다. */
+  dump() {
+    const t = this.t;
+    return [...this.st].filter(([, s]) => s.it || s.shield || Math.max(s.boost, s.slow, s.star, s.atk + ATK_COOLDOWN) > t)
+      .map(([id, s]) => [id, s.it, +s.shield, s.boost, s.slow, s.star, s.atk]);
+  }
+  load(arr) {
+    this.clear();
+    for (const [id, it, sh, boost = 0, slow = 0, star = 0, atk = -99] of arr || []) {
+      Object.assign(this.s(id), { it, shield: !!sh, boost, slow, star, atk });
+    }
+  }
 
   update() {
     const sim = this.sim;
@@ -85,7 +95,7 @@ export class Items {
       if (sim.state === 'race') {
         // 경기 중 새로고침이면 이미 지나간 산타는 다시 부르지 않는다
         this.done = new Set();
-        dropTimes(sim.duration).forEach((T, i) => sim.stateTime > T + 1 && this.done.add(i));
+        dropTimes(sim.duration).forEach((T, i) => sim.stateTime >= T + LAND && this.done.add(i));
       }
       if (sim.state === 'finish') { this.pending = null; for (const s of this.st.values()) { s.it = 0; s.shield = false; } }
       this.bump();
@@ -103,6 +113,8 @@ export class Items {
     if (d && d.stage === 1 && t >= d.T + LAND) {
       this.pending = null;
       const got = d.gifts.filter((g) => this.sim.players.some((p) => p.id === g.id) && !this.s(g.id).it);
+      // 선물이 떨어지는 사이에 입장하거나 아이템을 사용한 팀원도 빠뜨리지 않는다.
+      if (sim.teamMode) got.push(...this.pick(new Set(got.map(g => g.id))));
       for (const g of got) this.s(g.id).it = g.item;
       this.bump();
       this.emit({ type: 'gift', gifts: got });
@@ -124,11 +136,15 @@ export class Items {
     }
   }
 
-  /** 선물 받을 사람: 아이템이 없는 사람 중에서 전체의 절반 정도를 무작위로 */
-  pick() {
+  /** 개인전은 절반을 추첨하고 팀전은 빈손인 전원에게 소속 팀 순위로 각각 뽑아 준다. */
+  pick(reserved) {
     const list = this.sim.sorted || this.sim.players, n = list.length;
+    const free = list.filter(p => !this.s(p.id).it && !reserved?.has(p.id));
+    if (this.sim.teamMode) {
+      const teams = this.sim.squads.length;
+      return free.map(p => ({ id: p.id, item: this.roll(p.rank, teams) }));
+    }
     const want = Math.max(1, Math.round(n / 2));
-    const free = list.filter((p) => !this.s(p.id).it);
     for (let i = free.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [free[i], free[j]] = [free[j], free[i]]; }
     return free.slice(0, want).map((p) => ({ id: p.id, item: this.roll(p.rank, n) }));
   }
@@ -147,6 +163,7 @@ export class Items {
     if (ITEMS[it].atk && t - s.atk < ATK_COOLDOWN) return false;
     const list = sim.sorted || sim.players, me = list.findIndex((p) => p.id === id);
     if (me < 0) return false;
+    const opponent = p => p.id !== id && (!sim.teamMode || p.teamIdx !== list[me].teamIdx);
     s.it = 0; s.autoAt = 0;
     const ev = { type: 'use', id, item: it, hits: [] };
     if (it === SLEIGH) s.boost = t + 5;
@@ -155,11 +172,12 @@ export class Items {
     else if (it === STAR) s.star = t + 4;
     else if (it === SNOWBALL) {
       s.atk = t;
-      const tg = list[me > 0 ? me - 1 : 1]; // 1등은 바로 뒤 친구에게
+      // 앞에 상대가 없으면 바로 뒤 상대에게. 같은 팀의 방패도 소모하지 않는다.
+      const tg = list.slice(0, me).reverse().find(opponent) ?? list.find(opponent);
       if (tg) ev.hits.push(this.hit(tg.id, 3));
     } else if (it === BLIZZARD) {
       s.atk = t;
-      for (const p of list.filter((p) => p.id !== id).slice(0, 3)) ev.hits.push(this.hit(p.id, 4));
+      for (const p of list.filter(opponent).slice(0, 3)) ev.hits.push(this.hit(p.id, 4));
     }
     this.bump();
     this.emit(ev);

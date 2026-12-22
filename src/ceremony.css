@@ -96,7 +96,7 @@
 #movie .finish-print div span { display:flex; align-items:center; gap:.7em; color:white }
 #movie .finish-print div span::after { content:''; width:6em; height:.12em; background:linear-gradient(90deg,#ffcc53,transparent) }
 #movie .finish-print b {
-  display:block; line-height:1.2; font-size:min(13vw,9.6vh); font-weight:1000; letter-spacing:-.065em;
+  display:block; line-height:1.2; font-size:min(10vw,9.6vh); font-weight:1000; letter-spacing:-.065em;
   background:linear-gradient(175deg,#fffcef 23%,#ffe390 52%,#ffb528 54%,#ffe18d 81%);
   background-clip:text; color:transparent; text-shadow:none; -webkit-text-stroke:.012em #ffefbf;
   filter:drop-shadow(0 .045em #8e400c) drop-shadow(0 .08em .08em #061535);
@@ -118,8 +118,18 @@
   border:1.8vmin solid #06142b; box-shadow:inset 0 0 0 .34vmin #ffda79,inset 0 0 0 .9vmin #06142b;
 }
 @media (prefers-reduced-motion:no-preference) {
-  #movie[data-phase="freeze"] .finish-print::before { animation:finish-shutter .24s cubic-bezier(.2,.85,.3,1) both }
-  #movie[data-phase="freeze"] .finish-print > div { animation:finish-stamp .22s cubic-bezier(.16,.86,.36,1.12) both }
+  #movie:not(.calm)[data-phase="freeze"] .finish-print::before { animation:finish-shutter .24s cubic-bezier(.2,.85,.3,1) both }
+  #movie:not(.calm)[data-phase="freeze"] .finish-print > div { animation:finish-stamp .22s cubic-bezier(.16,.86,.36,1.12) both }
 }
 @keyframes finish-shutter { from { border-block-width:12vh } }
 @keyframes finish-stamp { from { opacity:.5; transform:translateX(-6%) skewX(-12deg) scale(1.12) } }
+
+#bestCut { background:#06142b; padding:0; overflow:hidden; border:3px solid #ffda79; border-radius:14px; }
+#bestCut::backdrop { background:#030c20e8; }
+#bestCut canvas { display:block; width:auto; max-width:92vw; max-height:88dvh; }
+#bestCut strong { position:absolute; left:5%; bottom:7%; color:#ffe392; font-size:min(6vw,7vh); font-weight:1000; text-shadow:0 2px 8px #06142b; }
+#reviewCut, #bestCut button { font:inherit; font-weight:850; font-size:clamp(13px,1.1vw,18px); cursor:pointer;
+  color:#122848; background:linear-gradient(#fff4bd,#ffd267); border:1px solid #fff1ad; border-radius:12px; padding:9px 14px; }
+#reviewCut { width:100%; margin-bottom:10px; }
+#bestCut button { position:absolute; top:12px; right:12px; }
+#reviewCut:hover, #bestCut button:hover { background:#fff6df; }

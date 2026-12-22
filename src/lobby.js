@@ -147,7 +147,7 @@ export class Lobby {
     $('lbEdit').textContent = r.typing ? '급수·시간·팀 변경' : '모드 변경';
     $('lbChangeMode').hidden = !r.typing || !!r.order.length;
     $('typingNotice').hidden = !r.typing;
-    $('btnItems').hidden = team || r.choosing || !!r.math || !!r.typing;
+    $('btnItems').hidden = r.choosing || !!r.math || !!r.typing;
     $('btnStart').disabled = r.choosing || !r.order.length || (team && this.sim.squads.length < 2);
     const players = team ? [...this.sim.players].sort((a,b) => a.teamIdx - b.teamIdx) : this.sim.players;
     for (const p of players) {
@@ -167,6 +167,7 @@ export class Lobby {
       : team && this.sim.squads.length < 2 ? '두 팀 이상 입장하면 출발할 수 있어요.'
       : r.typing ? '한글 입력을 확인한 뒤 ▶ 출발 · ' + (team ? '팀원 1인당 평균 점수로 겨뤄요.' : '정확히 친 한 글자마다 1점이에요.')
       : r.math ? '준비되면 ▶ 출발 · 흔들지 않고 휴대폰에서 정답을 골라요.'
+      : team ? '팀원별 아이템 효과까지 더해 팀 합계를 계산해요.'
       : '준비되면 ▶ 출발 · 학생 입장 후에는 모드가 고정돼요.';
     this.update(1);
   }
