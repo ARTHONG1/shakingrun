@@ -5,6 +5,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 const page = process.env.PAGE || 'index';
 // 로고 없는 판(class/). 같은 코드에서 협업 로고와 소개 창만 뺀다.
 const plain = !!process.env.PLAIN;
+const FILM = { brand: '_Thb8HppruA', plain: '3cnVknlHdtU' }; // 유튜브 시연 영상(로고 있음, 없음)
 const BRAND = /<!-- brand -->[\s\S]*?<!-- \/brand -->\n?/g;
 
 const edition = {
@@ -14,7 +15,8 @@ const edition = {
     order: 'pre',
     handler(html) {
       if (!plain) return html.replace(/<!-- \/?brand -->\n?/g, '');
-      const out = html.replace(BRAND, '');
+      const out = html.replace(BRAND, '').replaceAll(FILM.brand, FILM.plain);
+      if (page === 'index' && !out.includes(FILM.plain)) throw Error('로고 없는 판의 시연 영상을 바꾸지 못했습니다.');
       if (/연구회|애플파이|eduplay|piBrand|piMenu/i.test(out)) throw Error('로고 없는 판에 로고가 남았습니다.');
       return out;
     },

@@ -20,10 +20,30 @@ function setupDialog(button) {
   });
 }
 
-export function home({ demo, params, open, audio }) {
+function setupFilm(pause) {
+  const button = $('filmOpen'), dialog = $('film'), view = $('filmView');
+  setupDialog(button);
+  let resume;
+  button.addEventListener('click', () => {
+    resume = pause();
+    const frame = document.createElement('iframe');
+    frame.title = '쉐이킹런 시연 영상';
+    frame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin'; // 유튜브는 출처가 없으면 재생을 거부한다
+    // 반복 재생으로 끝난 뒤의 추천 화면을 피한다. 같은 채널의 다른 판 영상이 추천될 수 있다.
+    const id = dialog.dataset.video;
+    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&loop=1&playlist=${id}&rel=0&playsinline=1&hl=ko`;
+    view.replaceChildren(frame);
+  });
+  // 창을 닫으면 플레이어를 없애 소리까지 끈다.
+  dialog.addEventListener('close', () => { view.replaceChildren(); resume?.(); });
+}
+
+export function home({ demo, params, open, audio, pause }) {
   const brand = $('piBrand'); // 로고 없는 판에는 없다
   if (brand) setupDialog(brand);
   setupDialog($('lbGuide'));
+  setupFilm(pause);
   const form = $('createForm'), resume = $('resumeRoom'), status = $('homeStatus');
   if (demo) {
     form.hidden = true;

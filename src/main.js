@@ -294,7 +294,7 @@ document.addEventListener('keydown', e => {
 });
 hud.onMute = () => { const muted = audio.toggleMute(); refreshMix(); return muted; };
 hud.onEnter = () => { audio.startAudio(); audio.setMusicState(lastState); };
-home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio() });
+home({ demo: DEMO, params, open: openRoom, audio: () => audio.startAudio(), pause: audio.pause });
 
 function toggleItems() {
   if (room?.choosing || sim.state !== 'intro') return;

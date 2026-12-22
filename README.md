@@ -7,6 +7,7 @@
 - 학생 폰: https://arthong1.github.io/shakingrun/s.html
 - 데모(가상 선수 24명): https://arthong1.github.io/shakingrun/?demo
 - 로고 없는 판: https://arthong1.github.io/shakingrun/class/ (같은 코드로 빌드하고 협업 로고와 소개 창만 뺀다. `index.html`의 `<!-- brand -->` 구간과 `vite.config.js`의 `PLAIN` 참고)
+- 시연 영상: 교사 첫 화면의 **▶ 시연 영상**을 누르면 창에서 유튜브가 재생된다. 누르기 전에는 유튜브에 접속하지 않는다. 영상을 바꿀 때는 `vite.config.js`의 `FILM`(두 판)과 `index.html`의 `#film`(기존판 ID와 유튜브 링크)을 함께 고친다.
 
 ## 수업 진행
 1. PC에서 방 이름(선택)을 적고 **선생님 방 만들기**를 누른다. 로그인은 필요 없다.

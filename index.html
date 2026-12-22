@@ -472,6 +472,7 @@
         <button id="createRoom" class="primary" type="submit" disabled>선생님 방 만들기 <span aria-hidden="true">→</span></button>
         <button id="resumeRoom" type="button" hidden>이어하기</button>
         <a href="s.html?join=1" id="joinRoom">학생 참가하기</a>
+        <button id="filmOpen" type="button" aria-haspopup="dialog" aria-controls="film">▶ 시연 영상</button>
       </form>
       <button class="primary" id="demoRun" hidden>시범 경기 시작 →</button>
       <div id="homeStatus" role="status"></div>
@@ -514,6 +515,16 @@
   </details>
 </dialog>
 <!-- /brand -->
+
+<!-- 영상은 버튼을 누를 때만 불러온다. 로고 없는 판의 주소는 vite.config.js에서 바꾼다. -->
+<dialog class="sheet" id="film" aria-labelledby="filmTitle" data-video="_Thb8HppruA">
+  <header>
+    <h2 id="filmTitle">쉐이킹런 시연 영상</h2>
+    <form method="dialog"><button aria-label="닫기" autofocus>×</button></form>
+  </header>
+  <div id="filmView"></div>
+  <a href="https://youtu.be/_Thb8HppruA" target="_blank" rel="noopener">영상이 안 나오면 유튜브에서 보기</a>
+</dialog>
 
 <dialog class="sheet" id="resources" aria-labelledby="resourceTitle">
   <header>

@@ -123,6 +123,15 @@ async (page) => {
       await t.keyboard.press('Escape');
       await menu.waitFor({ state: 'hidden' });
     }
+    const film = BASE.endsWith('/class/') ? '3cnVknlHdtU' : '_Thb8HppruA';
+    await cap('시연 영상: 창 열고 닫기');
+    if (await t.locator('iframe').count()) throw Error('누르기 전에 영상을 불러옴');
+    await press(t.locator('#filmOpen'));
+    await t.locator('#film[open] iframe').waitFor();
+    if (!(await t.locator('#film iframe').getAttribute('src')).includes(`/embed/${film}?`) || await t.locator('#film a').getAttribute('href') !== `https://youtu.be/${film}`) throw Error('시연 영상 주소 불일치');
+    await press(t.locator('#film header button'));
+    await t.locator('#film').waitFor({ state: 'hidden' });
+    await t.locator('#film iframe').waitFor({ state: 'detached', timeout: 3000 }); // 닫으면 소리까지 꺼져야 한다
     await cap('교사 화면: 새 방 만들기');
     await t.locator('#roomName').fill('설원 3반');
     await press(t.locator('#createRoom'));

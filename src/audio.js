@@ -19,6 +19,13 @@ export function mix() {
   return { ...levels, muted, state, song:songs[state]?.title || '카운트다운' };
 }
 
+// 시연 영상이 나오는 동안 캐럴과 바람 소리를 멈춘다. 반환한 함수를 부르면 멈춘 곳부터 이어진다.
+export function pause() {
+  if (ac?.state !== 'running') return () => {};
+  ac.suspend();
+  return () => ac.resume();
+}
+
 function noiseBuffer(sec) {
   const n = ac.sampleRate * sec, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
   let last = 0;
