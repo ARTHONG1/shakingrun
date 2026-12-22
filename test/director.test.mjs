@@ -314,3 +314,31 @@ for (const n of [6,40]) for (const team of [false,true]) {
   effect.update(players,5,true); assert.equal(snow.count,0);
   effect.update(players,0,false); assert.equal(snow.count,0);
 }
+
+// 중계 망원: 고정석은 제자리에서 팬만 하고, 선도차는 함께 달린다. 둘 다 주자를 놓치지 않는다.
+{
+  const {sim,camera,director:d} = setup(40);
+  sim.duration = 120; sim.startCountdown();
+  const speed = [7.2,5.4,4.8,6.6,4.3,5.2], eye = new Vector3(), seen = {tower:0,tele:0,duel:0};
+  let shot, frames = 0, stay = 0, ride = 0, narrow = Infinity, lost = 0, total = 0;
+  for (let i=0; i<128*30; i++) {
+    if (sim.state === 'race') sim.players.forEach((p,j) => p.localSteps += speed[j%6]/30);
+    sim.update(1/30); d.update(1/30,i/30);
+    if (sim.state !== 'race') continue;
+    checkFeatured(d);
+    if (d.shot !== shot) { shot = d.shot; frames = 0; if (shot in seen) seen[shot]++; }
+    if ((shot === 'tower' || shot === 'tele') && !d.reframe && d.group.length) {
+      total++; if (!inFrame(camera,d.group[0])) lost++;
+      narrow = Math.min(narrow,camera.fov);
+      assert.ok(camera.fov >= 10 && camera.fov <= 62, `${shot} lens ${camera.fov}`);
+      assert.ok(camera.position.y >= height(camera.position.x,camera.position.z)+0.99);
+      const moved = camera.position.distanceTo(eye)*30;
+      if (++frames > 15 && moved < 300) { if (shot === 'tower') stay = Math.max(stay,moved); else ride = Math.max(ride,moved); }
+    }
+    eye.copy(camera.position);
+  }
+  console.log('broadcast lens:', seen, `tower ${stay.toFixed(2)} m/s, tele ${ride.toFixed(2)} m/s, fov ${narrow.toFixed(1)}, lost ${lost}/${total}`);
+  assert.ok(seen.tower >= 2 && seen.tele >= 2);
+  assert.ok(stay < 2.5, `tower moved ${stay}`); assert.ok(ride > 2);
+  assert.ok(narrow < 30); assert.equal(lost,0);
+}

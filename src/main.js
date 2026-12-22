@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { installAtmosphereFog, LIGHT_DIR, MOON_DIR, PALETTE } from './world/atmosphere.js';
+import { installAtmosphereFog, MOON_DIR, PALETTE } from './world/atmosphere.js';
 import { Track, makeHeightFn, buildTerrain, buildTrackMesh } from './world/terrain.js';
 import { buildSky } from './world/sky.js';
 import { buildProps } from './world/props.js';
@@ -12,6 +12,8 @@ import { Highlights } from './highlights.js';
 import { createCeremony } from './ceremony.js';
 import { createAdventure } from './adventure.js';
 import { createDaylight } from './world/daylight.js';
+import { createSkyLight } from './world/skyLight.js';
+import { createPrints } from './world/prints.js';
 import { SHAKE_TIMES } from './timing.js';
 import { createRush } from './world/rush.js';
 import { createFestival } from './world/festival.js';
@@ -181,6 +183,9 @@ hud.onPodium = ceremony.addReview;
 const rush = createRush(scene,track,camera);
 const festival = createFestival({scene,track,sim,props,sky,camera});
 const daylight = createDaylight({scene,sky,sun,fill,props,track,camera});
+const prints = createPrints(scene,camera);
+daylight.update(0,0);
+const skyLight = createSkyLight({renderer,scene,sky,sun,hemi:scene.children.find(o => o.isHemisphereLight)});
 const adventure = director.adventure = createAdventure({scene,track,camera,sim,quality,items,director,props,ground,
   override:DEMO && params.get('adventure'),round:() => room?.round});
 hud.honors = () => honors(sim, room);
@@ -196,7 +201,7 @@ function resize() {
   camera.updateProjectionMatrix();
   wind.points.geometry.setDrawRange(0, [3500,2800,1900,1200,800,450][level]);
   sun.castShadow = level < 3;
-  const size = level < 2 ? 2048 : 1024;
+  const size = [4096,2048][level] ?? 1024;
   if (sun.shadow.mapSize.x !== size) {
     sun.shadow.mapSize.set(size,size); sun.shadow.map?.dispose(); sun.shadow.map = null;
   }
@@ -313,8 +318,7 @@ addEventListener('keydown', (e) => {
 
 // --- 메인 루프
 const tmp = new THREE.Vector3();
-const shadowX = new THREE.Vector3().crossVectors(sun.up,LIGHT_DIR).normalize();
-const shadowY = new THREE.Vector3().crossVectors(LIGHT_DIR,shadowX);
+const shadowX = new THREE.Vector3(), shadowY = new THREE.Vector3(), sunward = new THREE.Vector3();
 let time = 0, last = performance.now();
 function frame(now = performance.now()) {
   requestAnimationFrame(frame);
@@ -392,13 +396,7 @@ function renderRace(dt, playback) {
 
   // 뒤쪽 선수를 비출 때도 그림자 영역은 실제 화면 중심을 따라간다.
   tmp.copy(playback?.look ?? director.look);
-  const texel = 120 / sun.shadow.mapSize.x;
-  const sx = tmp.dot(shadowX), sy = tmp.dot(shadowY);
-  tmp.addScaledVector(shadowX, Math.round(sx/texel)*texel-sx)
-     .addScaledVector(shadowY, Math.round(sy/texel)*texel-sy);
   sun.target.position.copy(tmp);
-  sun.position.copy(tmp).addScaledVector(LIGHT_DIR, 250);
-  sun.target.updateMatrixWorld();
 
   props.time.value = time;
   sky.uniforms.uTime.value = time;
@@ -415,6 +413,19 @@ function renderRace(dt, playback) {
   festival.update(dt, time, quality.level, director.reduced, playback);
   const progress = sim.state === 'finish' ? 1 : sim.state === 'race' ? 1-sim.timeLeft/sim.duration : 0;
   daylight.update(progress,time,quality.level,director.reduced,adventure.glow);
+  // 시간대마다 바뀌는 실제 해 방향으로 격자를 맞춰야 그림자 가장자리가 떨리지 않는다.
+  sunward.subVectors(sun.position,sun.target.position);
+  shadowX.crossVectors(sun.up,sunward).normalize();
+  shadowY.crossVectors(sunward,shadowX).normalize();
+  const texel = 120 / sun.shadow.mapSize.x;
+  const sx = tmp.dot(shadowX), sy = tmp.dot(shadowY);
+  tmp.addScaledVector(shadowX, Math.round(sx/texel)*texel-sx)
+     .addScaledVector(shadowY, Math.round(sy/texel)*texel-sy);
+  sun.target.position.copy(tmp);
+  sun.position.copy(tmp).add(sunward);
+  sun.target.updateMatrixWorld();
+  skyLight.update(progress,quality.level,adventure.glow);
+  prints.update(sim,time,quality.level,playback);
   const flow = playback ? null : director.flow;
   rush.update(players,quality.level,flow && flow.lengthSq() > 0, !!sim.typing);
   // 깃털과 얼음이 프레임 대부분을 채우면 블룸이 선수 얼굴까지 번진다.
@@ -422,8 +433,8 @@ function renderRace(dt, playback) {
   post.bloom.strength = special === 'hero' ? .042 : special === 'miracle' ? .13 :
     special && special !== 'sprint' ? .18 : .5;
   post.render(time, sim.fever && sim.state === 'race' ? 1 : 0, playback ? 0 : director.rush, dt, flow,
-    sky.uniforms.uSun.value, special === 'hero' ? 0 : sky.uniforms.uSunVis.value);
+    sky.uniforms.uSun.value, special === 'hero' ? 0 : sky.uniforms.uSunVis.value, 1-sky.uniforms.uSunVis.value);
 }
 frame();
 
-window.__game = { adventure, daylight, THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, highlights, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };
+window.__game = { prints, skyLight, adventure, daylight, THREE, scene, camera, renderer, sim, director, track, heightFn, post, runners, audio, get sleds() { return sleds; }, get room() { return room; }, get lobby() { return lobby; }, items, fx, ceremony, highlights, graphics:quality, get fps() { return quality.fps; }, get quality() { return quality.ratio; } };

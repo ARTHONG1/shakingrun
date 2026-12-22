@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { SUN_DIR } from './world/atmosphere.js';
+import { ContactShade } from './contactShade.js';
 
 // 선형 HDR 단계에서 적용하는 빛내림(갓레이). 화면에 투영한 태양 위치에서 방사형으로 번진다.
 const GodRayShader = {
@@ -99,8 +100,12 @@ export class Post {
     this.renderer = renderer; this.camera = camera;
     const size = renderer.getSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType });
+    // 장면을 그릴 때 생긴 깊이를 접촉 그늘이 그대로 읽는다.
+    rt.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
     this.composer = new EffectComposer(renderer, rt);
     this.composer.addPass(new RenderPass(scene, camera));
+    this.contact = new ContactShade(camera);
+    this.composer.addPass(this.contact);
     this.god = new ShaderPass(GodRayShader);
     this.composer.addPass(this.god);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.5, 0.55, 1.15);
@@ -117,6 +122,7 @@ export class Post {
     // composer는 생성 시 배율 1. 중간 버퍼를 두 번 할당하지 않고 실제 픽셀 크기를 한 번에 적용한다.
     this.level = level;
     this.composer.setSize(Math.max(1, Math.floor(w*pr)), Math.max(1, Math.floor(h*pr)));
+    this.contact.enabled = level < 3;
     this.bloom.enabled = level < 4;
     this.fxaa.enabled = level < 5;
     const k = [.65,.54,.4,.3,.1,.1][level];
@@ -125,7 +131,7 @@ export class Post {
     this.grade.uniforms.uAspect.value = w / h;
   }
 
-  render(time, fever, rush, dt, flow, sun = SUN_DIR, daylight = 1) {
+  render(time, fever, rush, dt, flow, sun = SUN_DIR, daylight = 1, night = 0) {
     const cam = this.camera;
     // 태양을 화면에 투영해 빛살 중심으로 사용
     const v = this._v.copy(sun).multiplyScalar(3000).add(cam.position).project(cam);
@@ -139,7 +145,8 @@ export class Post {
     // 해를 정면으로 보면 눈이 적응하듯 노출을 낮춘다
     const dip = THREE.MathUtils.smoothstep(facing, 0.6, 0.95);
     this.exposure = THREE.MathUtils.lerp(this.exposure ?? 1, 1 - daylight * (dip * 0.28 + glare * 0.14), 1-Math.exp(-4*dt));
-    this.renderer.toneMappingExposure = this.exposure;
+    // 달밤에는 노출을 낮춰 눈밭이 아니라 전구와 창문이 빛나 보이게 한다.
+    this.renderer.toneMappingExposure = this.exposure * (1-.2*night);
     this.grade.uniforms.uTime.value = time;
     this.grade.uniforms.uFever.value = fever;
     this.grade.uniforms.uRush.value = rush;

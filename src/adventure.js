@@ -126,6 +126,8 @@ export function createAdventure(ctx) {
       return begin(f.kind,pick(),f.start,f.end);
     }
     const free = plan.available(t);
+    // 방금 바뀐 화면은 끊지 않는다.
+    if (d.group.length && d.shotTime < 2.4) return;
     if (stats.achieved && !miracle && free >= 3 && t >= 4.5) {
       miracle = true;
       return begin('miracle',pick(),t,t+Math.min(4.5,free));
@@ -144,7 +146,7 @@ export function createAdventure(ctx) {
   function direct(dt) {
     if (!plan || !d.auto || d.hold || !sim.players.length) { leave(); return false; }
     const t = sim.stateTime;
-    if (active && (t >= active.end || !sim.players.includes(active.p) || d.shot !== active.kind ||
+    if (active && ((t >= active.end && plan.next(t) > .4) || t >= active.end+.6 || !sim.players.includes(active.p) || d.shot !== active.kind ||
         (sim.typing && active.kind === 'hero' && active.p.streak < 5) ||
         (active.kind === 'sprint' && d.reduced))) leave();
     if (!active) choose(t);

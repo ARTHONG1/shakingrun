@@ -34,7 +34,15 @@ export function showPlan(duration, items, kind) {
     }
     return Math.max(0,end-t);
   }
-  return {feature, available};
+  // 다음 예고 장면(산타·모험·결승)까지 남은 시간
+  function next(t) {
+    let start = Infinity;
+    for (const a of [...reserved.map(r => r[0]),finish]) if (a > t) start = Math.min(start,a);
+    // 산타 예약은 0.2초 일찍 열린다. 그 틈에도 화면을 바꾸지 않는다.
+    for (const [a,b] of reserved) if (a !== feature?.start && t >= a && t < a+.25 && b > t) start = t;
+    return start-t;
+  }
+  return {feature, available, next};
 }
 
 // 합산은 표시용. 수학 별 보너스와 팀 점수는 더하지 않는다.

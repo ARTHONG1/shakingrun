@@ -177,16 +177,43 @@ float sNoise(vec2 p){
   vec2 u = f*f*(3.0-2.0*f);
   return mix(mix(sHash(i), sHash(i+vec2(1,0)), u.x), mix(sHash(i+vec2(0,1)), sHash(i+vec2(1,1)), u.x), u.y);
 }
-// 눈 결정 반짝임: 카메라가 움직이면 반짝이는 알갱이가 바뀐다
-float snowGlint(vec3 w, vec3 cam){
-  vec2 cell = floor(w.xz * 7.0);
-  vec3 v = normalize(w - cam);
-  float phase = sHash(cell) * 40.0 + dot(v, vec3(23.0, 31.0, 17.0));
-  float g = pow(max(sin(phase), 0.0), 60.0) * step(0.55, sHash(cell + 3.7));
-  vec2 q = fract(w.xz * 7.0)-0.5;
-  return g * (1.0-smoothstep(0.0,0.16,dot(q,q))) * (1.0 - smoothstep(8.0, 48.0, length(w - cam)));
+// 눈 결정: 칸마다 다른 각도의 작은 거울. 해와 시선 사이 각도가 맞는 순간에만 켜진다.
+float crystals(vec2 p, float size, vec3 n, vec3 h){
+  vec2 cell = floor(p*size), q = fract(p*size)-0.5;
+  float a = sHash(cell), b = sHash(cell+17.3), c = sHash(cell+41.9);
+  vec3 facet = normalize(n+(vec3(a,b,c)-0.5)*1.5);
+  return smoothstep(0.972,0.997,dot(facet,h))*step(0.62,fract(a*7.0+b*3.0))*(1.0-smoothstep(0.02,0.13,dot(q,q)));
+}
+// 멀어질수록 큰 결정으로 이어 바꿔 화면에서 점 크기를 비슷하게 유지한다.
+float snowGlint(vec3 w, float d, vec3 n, vec3 h){
+  float lod = log2(max(d,3.0)/3.0), k = floor(lod), f = lod-k;
+  float size = 30.0/exp2(k);
+  return mix(crystals(w.xz,size,n,h),crystals(w.xz,size*0.5,n,h),smoothstep(0.3,0.7,f))*(1.0-smoothstep(22.0,60.0,d));
+}
+// 높이 함수의 화면 미분으로 면 방향을 기울인다. 텍스처나 추가 표본이 필요 없다.
+vec3 snowBump(vec3 p, vec3 n, float h){
+  vec3 sx = dFdx(p), sy = dFdy(p), r1 = cross(sy,n), r2 = cross(n,sx);
+  float det = dot(sx,r1);
+  return normalize(abs(det)*n-sign(det)*(dFdx(h)*r1+dFdy(h)*r2));
 }
 `;
+
+// 눈 속으로 들어온 빛은 붉은빛부터 흡수된다. 그늘 경계는 푸르게, 해를 마주 본 눈은 환하게.
+const SNOW_LIGHT = (world, gain) => /* glsl */ `#include <lights_fragment_end>
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 key = directionalLights[0].direction, eye = normalize(vViewPosition);
+    vec3 power = directionalLights[0].color;
+    float nl = dot(normal,key);
+    float lit = reflectedLight.directDiffuse.g/(power.g*diffuseColor.g*RECIPROCAL_PI+0.001);
+    float wrap = clamp((nl+0.5)/1.5,0.0,1.0)-clamp(nl,0.0,1.0);
+    float through = pow(clamp(dot(eye,-normalize(key+normal*0.4)),0.0,1.0),5.0);
+    reflectedLight.directDiffuse += power*diffuseColor.rgb*RECIPROCAL_PI*
+      (vec3(0.05,0.12,0.26)*wrap+vec3(0.46,0.52,0.60)*through*smoothstep(0.05,0.35,lit));
+    float glint = snowGlint(${world},length(vViewPosition),normal,normalize(key+eye));
+    totalEmissiveRadiance += (power+vec3(0.18,0.22,0.32))*glint*smoothstep(0.1,0.4,lit)*${gain};
+  }
+  #endif`;
 
 export function buildTerrain(track, heightFn) {
   const SIZE = 3200, SEG = 288;
@@ -239,8 +266,7 @@ export function buildTerrain(track, heightFn) {
           vec3 gw = vec3(-g.x, 0.0, -g.y);
           normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
         }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.6, 1.7, 2.0) * snowGlint(vSandW, cameraPosition) * diffuseColor.g;`);
+      .replace('#include <lights_fragment_end>', SNOW_LIGHT('vSandW','1.5'));
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -287,6 +313,7 @@ export function buildTrackMesh(track) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vTrack;\nvarying vec3 vTrackW;\n' + SAND_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      float snowH = 0.0;
       {
         float lat = vTrack.x, s = vTrack.y, al = abs(lat);
         // 다져진 눈길: 푸른빛 도는 흰색 + 밟힌 자국
@@ -305,6 +332,9 @@ export function buildTrackMesh(track) {
         float groove = lat*48.0 + sin(s*0.4)*0.8;
         float detail = 1.0-smoothstep(0.6,3.0,fwidth(groove));
         c *= 1.0 + 0.044*cos(groove)*detail;
+        // 같은 무늬를 실제 높낮이로도 쓴다: 정설 골 4mm, 썰매 자국 2.4cm, 밟혀 뭉친 눈.
+        float near = 1.0-smoothstep(9.0,46.0,length(vViewPosition));
+        snowH = 0.004*cos(groove)*detail+(0.016*sNoise(vTrackW.xz*4.0)+0.006*sNoise(vTrackW.xz*13.0)-0.024*rut*step(al, 8.0))*near;
         c = mix(c,vec3(0.27,0.56,0.82),smoothstep(5.7,7.6,al)*0.46);
         // 가장자리: 빨강·흰색 사탕지팡이 줄무늬
         float edgeD = abs(al - (${W2} - 0.4));
@@ -337,8 +367,10 @@ export function buildTrackMesh(track) {
         float lateral = abs(vTrack.x)-9.9;
         float pool = exp(-0.36*lateral*lateral);
         vec3 tint = mix(vec3(0.08,0.31,0.52),vec3(0.72,0.22,0.05),0.5+0.5*cos(1.92*vTrack.y));
-        totalEmissiveRadiance += tint * pool * (0.28+0.16*cos(vTrack.y*4.83));
-        totalEmissiveRadiance += vec3(1.4, 1.5, 1.8) * snowGlint(vTrackW, cameraPosition) * 0.7;`);
+        totalEmissiveRadiance += tint * pool * (0.28+0.16*cos(vTrack.y*4.83));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = snowBump(-vViewPosition,normal,snowH);`)
+      .replace('#include <lights_fragment_end>', SNOW_LIGHT('vTrackW','1.1'));
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;

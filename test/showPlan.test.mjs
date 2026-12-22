@@ -133,3 +133,16 @@ test('실제 마지막 동작만 감속하고 셔터를 유지한다. 기록이 
     photo.stop(); photo.dispose();
   }
 });
+
+test('다음 예고 장면까지 남은 시간을 알려 준다', () => {
+  for (const duration of [30,60,90,120,180]) for (const items of [true,false]) {
+    const plan = showPlan(duration,items,'whale');
+    for (let t = 4.5; t < duration-5.2; t += .1) {
+      const wait = plan.next(t);
+      assert.ok(wait >= 0 && t+wait <= duration-5+1e-6,`${duration} ${t}`);
+      // 비어 있는 시간에는 빈 구간의 길이와 같다.
+      if (plan.available(t) > 0) assert.ok(Math.abs(wait-plan.available(t)) < 1e-6,`${duration} ${items} ${t}`);
+    }
+    if (plan.feature) assert.ok(Math.abs(plan.next(plan.feature.start-.5)-.5) < .26);
+  }
+});

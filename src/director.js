@@ -22,6 +22,8 @@ export const SHOTS = {
   parallel: '친구와 나란히',
   rail: '추월 레일캠',
   cable: '대열 케이블캠',
+  tower: '트랙사이드 망원',
+  tele: '선도차 망원',
   snow: '눈밭 질주',
   shoulder: '어깨너머 추격',
   relay: '별빛 릴레이',
@@ -38,9 +40,17 @@ export const SHOTS = {
 export const SHOT_KEYS = ['orbit', 'chase', 'side', 'fpv', 'top', 'front', 'crane'];
 
 // 높이와 진행 방향을 교차한다. 30초에도 전경과 근접 컷이 모두 들어간다.
-const SOLO = ['side', 'top', 'rail', 'crane', 'fpv', 'cable', 'parallel', 'orbit', 'snow', 'shoulder', 'sweep'];
-const TEAM = ['sled', 'top', 'rail', 'crane', 'fpv', 'cable', 'side', 'orbit', 'parallel', 'sled', 'snow', 'sweep'];
+const SOLO = ['tower', 'top', 'rail', 'crane', 'fpv', 'cable', 'side', 'tele', 'parallel', 'tower', 'snow', 'shoulder', 'orbit', 'tele', 'sweep'];
+const TEAM = ['sled', 'top', 'rail', 'crane', 'fpv', 'cable', 'tower', 'side', 'tele', 'sled', 'orbit', 'parallel', 'tower', 'snow', 'sweep'];
 const CALM = ['parallel', 'side', 'shoulder', 'sweep'];
+// 옆에서 찍는 컷. 연달아 나올 때 카메라가 트랙 반대편으로 넘어가면 달리는 방향이 뒤집혀 보인다.
+const LATERAL = new Set(['side', 'rail', 'tower', 'snow', 'sled', 'parallel', 'duel', 'arch', 'boost']);
+// 여러 팀을 함께 담는 컷
+const WIDE = new Set(['chase', 'crane', 'top', 'orbit']);
+// 사람이 잡은 카메라의 미세한 흔들림(라디안). 드론과 원경은 고정한다.
+const HAND = { tower:.0011, tele:.0015, side:.0024, parallel:.0024, duel:.0026, snow:.0032, shoulder:.0036, sled:.0018 };
+// 망원과 원경은 길게, 바짝 붙는 컷은 짧게.
+const TEMPO = { tower:1.12, tele:1.08, snow:.9, fpv:.92, shoulder:.92 };
 
 export class CameraDirector {
   constructor(camera, sim, heightFn) {
@@ -79,6 +89,7 @@ export class CameraDirector {
 
   cutTo(shot, snap = false) {
     if (shot !== this.shot || snap) {
+      this.before = this.shot;
       this.group = [];
       this.featured.length = 0;
       this.shot = shot;
@@ -179,6 +190,12 @@ export class CameraDirector {
     return out.multiplyScalar(1 / k);
   }
 
+  /** 산타·모험·결승이 곧 시작되면 지금 화면을 이어 간다. 1초도 안 되는 컷은 번쩍임으로 보인다. */
+  waiting() {
+    const plan = this.adventure?.plan;
+    return this.auto && this.sim.state === 'race' && !!plan && plan.next(this.sim.stateTime) < 1.6;
+  }
+
   autoDirect() {
     const { sim: s, coverage: c } = this;
     const { state, stateTime: t, timeLeft: left } = s;
@@ -202,6 +219,7 @@ export class CameraDirector {
       t - this.lastEvent > 12 && this.shotTime > 2.8 && !this.eventCut && left > 14;
     if (this.shot === 'chase' && this.shotTime < 4.5 && !pass && left > 10) return;
     if (this.group.length && this.shotTime < this.duration && !pass && left > 10) return;
+    if (this.group.length && this.shotTime < this.duration+1.7 && this.waiting()) return;
     const missing = c.missing(s.players);
     if (left <= 10 && (!missing || left <= 6.2) && s.duration > 30) {
       if (this.finale && this.group.length) return;
@@ -221,10 +239,22 @@ export class CameraDirector {
       const event = s.players.some(star) ? star : s.players.some(boost) ? boost : null;
       if (event) return this.frame(event === star ? 'relay' : 'boost', c.select(s, event), 3.6, true);
     }
+    // 모두 한 번씩 나온 뒤에는 두 컷에 한 번, 가장 치열한 순위 다툼을 찾아간다.
+    if (!this.reduced && !s.teamMode && !missing && s.duration > 30 && this.cycle%2 && this.story !== this.cycle) {
+      let pair, gap = 1.6;
+      for (let i = 0; i < Math.min(9,order.length-1); i++) {
+        const [a,b] = [order[i],order[i+1]], d = distance(a,b);
+        if (d < 5 && a.dist-b.dist < gap && !this.group.includes(a)) { gap = a.dist-b.dist; pair = [a,b]; }
+      }
+      this.story = this.cycle;
+      if (pair) return this.frame(this.cycle%4 === 1 ? 'duel' : 'tele', pair, 3.8);
+    }
     const sequence = this.reduced ? CALM : s.teamMode ? TEAM : SOLO;
     // 재경기에는 다른 구도로 시작한다. 15초 판은 넓은 전경보다 학생 노출을 우선한다.
     const offset = (c.round - 1) * 3;
     let shot = sequence[(this.cycle++ + offset) % sequence.length];
+    // 같은 카메라를 연달아 쓰면 컷이 아니라 화면이 튄 것처럼 보인다.
+    if (shot === this.shot && (shot === 'tower' || shot === 'tele')) shot = sequence[(this.cycle++ + offset) % sequence.length];
     if (s.duration <= 15 && !this.reduced) shot = this.cycle === 1 ? (s.teamMode ? 'sled' : 'parallel') : 'rail';
     if (shot === 'top') {
       // 컷 경계에서만 가장 많은 선수가 함께 달리는 곳을 찾는다.
@@ -239,8 +269,10 @@ export class CameraDirector {
     const group = c.select(s);
     const untilArch = s.track.length - s.sCenter(group[0]) % s.track.length;
     if (!this.reduced && !s.teamMode && untilArch < 12 && untilArch > 2 && group[0].speed > 2 && group[0].speed < 10) shot = 'arch';
+    // 막판 30%에는 컷을 짧게 끊어 긴장을 올린다.
+    const rising = !missing && left < s.duration*.3 ? .8 : 1;
     const duration = this.reduced ? (urgent ? 3.5 : 5.4) :
-      s.duration <= 30 ? 3.2 : urgent ? 3.5 : missing ? 4 : 4.6;
+      s.duration <= 30 ? 3.2 : urgent ? 3.5 : (missing ? 4 : 4.6*rising) * (TEMPO[shot] ?? 1);
     this.frame(shot, group, duration);
   }
 
@@ -252,7 +284,7 @@ export class CameraDirector {
     forward.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
     right.set(-forward.z, 0, forward.x);
     if (this.snap) {
-      this.reframe = false;
+      this.reframe = this.recut = false;
       this.blocked = 0;
     }
     center.set(p.x, p.y + 1.15, p.z);
@@ -271,6 +303,19 @@ export class CameraDirector {
     }
     // 거리와 화각을 함께 맞춘다. 동료가 멀어져도 눈밭 가운데를 따라가지 않는다.
     let along = 0.96, across = 0.26 - 0.4*k, rise = 0.38, zoom = 0;
+    this.lens = 0;
+    if ((this.shot === 'tower' || this.shot === 'tele') && !this.reframe) {
+      const { track } = sim, s = sim.sCenter(p), tower = this.shot === 'tower';
+      // 트랙 옆 고정석은 주자가 다가와 지나칠 자리에 미리 놓는다. 선도차는 일정한 거리로 앞서 달린다.
+      if (this.snap) this.post = s + clamp((p.speed || 0)*this.duration*0.72, 13, 34);
+      track.sample(tower ? this.post : s + 25 - 5*k, eye, null, center);
+      eye.addScaledVector(center, tower ? this.side*7.7 : clamp(p.lat*0.6 + this.side*(2.6-3.4*k),-7.6,7.6));
+      eye.y += tower ? 3.3 : 2.9 - 0.7*k;
+      // 거리와 상관없이 주자 크기가 유지되도록 렌즈를 당긴다. 컷 안에서 서서히 조인다.
+      const half = lerp(4.9, 3.9, k) + Math.min(span,5)*0.62;
+      this.lens = clamp(Math.atan(half/eye.distanceTo(look))*360/Math.PI, 11, 60);
+      return;
+    }
     switch (this.shot) {
       case 'top': {
         // 진행 방향을 위로 고정. 선두 대신 이번에 선택된 선수 주변의 여러 레인을 담는다.
@@ -383,7 +428,7 @@ export class CameraDirector {
     const invalid = this.group.length && (s.teamMode !== this.teamMode ||
       this.group.some(p => !s.players.includes(p) || (s.teamMode && p.teamIdx !== this.teamIdx)));
     if (invalid || (this.hold &&
-        ((this.hold.t -= dt) <= 0 || (this.hold.until != null && s.stateTime >= this.hold.until) || !this.auto || s.state !== 'race' || (s.timeLeft <= 3.6 && this.hold.shot !== 'watch')))) {
+        ((((this.hold.t -= dt) <= 0 || (this.hold.until != null && s.stateTime >= this.hold.until)) && !(this.hold.t > -1.7 && this.hold.shot !== 'watch' && this.waiting())) || !this.auto || s.state !== 'race' || (s.timeLeft <= 3.6 && this.hold.shot !== 'watch')))) {
       this.hold = null;
       this.group = [];
       this.finale = false;
@@ -396,7 +441,13 @@ export class CameraDirector {
     const { sim, _p, _t, _r, _tp, _tl, _c } = this;
     const T = this.shotTime;
     let follow = 3.0, lookFollow = 6.0, targetRoll = 0, fov = 50;
-    const leader = this.group[0] || (sim.teamMode ? sim.squads[0] : sim.sorted?.[0]) || sim.ghost;
+    let leader = this.group[0] || (sim.teamMode ? sim.squads[0] : sim.sorted?.[0]) || sim.ghost;
+    // 접전에서는 1등이 몇 프레임마다 바뀐다. 0.7초 넘게 앞선 팀만 따라가야 화면이 떨리지 않는다.
+    if (sim.teamMode && !this.group.length && sim.state === 'race' && leader !== this.teamFocus &&
+        !this.snap && !WIDE.has(this.shot) && sim.squads.includes(this.teamFocus)) {
+      this.rival = (this.rival || 0) + dt;
+      if (this.rival < 0.7) leader = this.teamFocus;
+    } else this.rival = 0;
     const track = sim.track;
     const s0 = sim.sCenter(leader);
     const speed = smoothstep(1, 15, leader.speed || 0);
@@ -405,7 +456,7 @@ export class CameraDirector {
     if (sim.math || this.group.length) {
       if (this.motionAnchor === leader) {
         const dx = leader.x-this.mx, dy = leader.y-this.my, dz = leader.z-this.mz;
-        for (const v of [this.pos,this.look]) { v.x+=dx; v.y+=dy; v.z+=dz; }
+        for (const v of this.shot === 'tower' ? [this.look] : [this.pos,this.look]) { v.x+=dx; v.y+=dy; v.z+=dz; }
       } else this.snap = true;
       this.motionAnchor = leader;
       this.mx = leader.x; this.my = leader.y; this.mz = leader.z;
@@ -416,7 +467,9 @@ export class CameraDirector {
     if (this.snap) {
       // 바깥쪽 선수는 안쪽에서 찍고 한 컷 동안 구도와 잔상 방향을 함께 고정한다.
       if (this.group.length) _r.set(-Math.cos(leader.yaw), 0, Math.sin(leader.yaw));
-      this.side = this.group.length && Math.abs(leader.lat) > 2 ? -Math.sign(leader.lat) : sunSide(_r);
+      const inside = Math.abs(leader.lat) > 2 ? -Math.sign(leader.lat) : 0;
+      const stay = LATERAL.has(this.shot) && LATERAL.has(this.before) && Math.abs(leader.lat) < 4.5;
+      this.side = stay && this.group.length ? this.side : (this.group.length && inside) || sunSide(_r);
     }
     const side = this.side;
     const sprint = sim.state === 'race' && sim.fever;
@@ -441,12 +494,13 @@ export class CameraDirector {
         }
       }
       this.compose(fov, racing);
+      if (this.lens) fov = this.lens;
       if (this.shot === 'gift' && this.fx?.falls.length) follow = lookFollow = 42;
       if (this.shot === 'fpv') targetRoll = bend * 0.4;
     } else if (sim.teamMode && sim.squads.length) {
       // 썰매와 견인 대열의 중간을 겨냥한다. 먼 팀을 한 컷에 우겨 넣지 않는다.
       const len = Math.min(leader.length, 14), a = T * motion;
-      const group = ['chase','crane','top','orbit'].includes(this.shot);
+      const group = WIDE.has(this.shot);
       const width = Math.min(1, (sim.squads.length - 1) / 3);
       if (group) {
         this.pack(_tl, 8);
@@ -616,12 +670,17 @@ export class CameraDirector {
     targetRoll *= motion;
     if (this.snap) {
       this.pos.copy(_tp); this.look.copy(_tl); this.roll = targetRoll; this.fov = fov;
+      // 촬영자가 달리는 선수를 반 박자 늦게 잡아 맞추는 느낌
+      if (this.lens && !this.reduced) this.look.addScaledVector(_t,-0.5);
       this.snap = false;
+    } else if (this.recut && this.reframe) {
+      this.pos.copy(_tp); this.look.copy(_tl); this.roll = targetRoll; this.fov = fov;
+      this.recut = false;
     } else {
       this.pos.lerp(_tp, damp(follow, dt));
       this.look.lerp(_tl, damp(lookFollow, dt));
       this.roll = lerp(this.roll, targetRoll, damp(3, dt));
-      this.fov = lerp(this.fov, fov, damp(2, dt));
+      this.fov = lerp(this.fov, fov, damp(this.lens ? 9 : 2, dt));
     }
 
     const cam = this.cam;
@@ -640,6 +699,11 @@ export class CameraDirector {
     }
     cam.lookAt(this.look);
     if (this.roll !== 0) cam.rotateZ(this.roll);
+    const hand = racing && this.group.length ? HAND[this.shot] : 0;
+    if (hand) {
+      cam.rotateX(hand*(Math.sin(time*1.9)+0.55*Math.sin(time*4.7+1.3)));
+      cam.rotateY(hand*(Math.sin(time*1.5+2.1)+0.5*Math.sin(time*5.3)));
+    }
     cam.updateMatrixWorld();
     if (this.group.length && this.shot !== 'top') {
       this.coverage.measure(sim, cam, this.group, dt, this.featured);
@@ -649,7 +713,10 @@ export class CameraDirector {
         (this.shot === 'crane' && T < this.duration*0.58) ||
         (this.shot === 'sled' && T < 1.1);
       if (establishing) this.blocked = 0;
-      else if (this.blocked > 0.38) this.reframe = true;
+      else if (this.blocked > (this.lens ? 0.2 : 0.38) && !this.reframe) {
+        // 실제 중계처럼 가려진 화면은 끌고 가지 않고 다른 카메라로 끊는다.
+        this.reframe = this.recut = true;
+      }
     }
   }
 }
