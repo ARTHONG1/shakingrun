@@ -219,7 +219,8 @@ function startRace() {
 let resultExpiry;
 function resetRace() {
   clearTimeout(resultExpiry); resultExpiry = null;
-  if (sim.typing) ceremony.reset();
+  // 다음 렌더를 기다리지 않고 점수와 함께 지난 판의 사진도 지운다.
+  ceremony.reset();
   sim.reset();
   // 한 프레임 안에 재출발하더라도 지난 판을 먼저 닫는다.
   if (sim.typing) room.update();
