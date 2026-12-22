@@ -101,23 +101,28 @@ async (page) => {
     await t.waitForFunction(() => !!window.__game);
     await t.locator('#createRoom:enabled').waitFor();
     if (await t.evaluate(() => !!window.__game?.room || !!localStorage.getItem('sr_teacher'))) throw Error('홈에서 방이 자동 생성됨');
-    await cap('ACE연구회 × 애플파이 · 협업 로고');
-    if (await t.locator('#gate a[target="_blank"], #gate #openResources').count()) throw Error('홈에 별도 홍보 버튼이 남음');
-    const brand = t.getByRole('button', { name: 'ACE연구회 × 애플파이', exact: true });
-    if (await brand.locator('svg:visible').count() !== 2) throw Error('협업 로고 누락');
-    await press(brand);
-    const menu = t.locator('#piMenu[open]');
-    await menu.waitFor();
-    const links = await menu.locator('a[target="_blank"]').evaluateAll(els => els.map(a => a.href));
-    const destinations = [
-      'https://classddok.com/', 'https://www.instagram.com/ace_teachers/',
-      'https://www.instagram.com/eduplay_pi/', 'https://eduplaypi.notion.site/?v=173ea775143b8175a7d0000c49e5b9c3',
-    ];
-    if (links.length !== destinations.length || links.some((url, i) => url !== destinations[i])) throw Error('연구회 링크 주소 또는 순서 불일치');
-    await press(menu.locator('summary'));
-    await menu.locator('details[open] .preview').waitFor();
-    await t.keyboard.press('Escape');
-    await menu.waitFor({ state: 'hidden' });
+    if (/\/class\/$/.test(BASE)) {
+      await cap('로고 없는 판');
+      if (await t.locator('#piBrand,#piMenu,#eduplay,.ace').count() || await t.evaluate(() => /연구회|애플파이|EDUPLAY/i.test(document.body.textContent))) throw Error('로고 없는 판에 로고가 남음');
+    } else {
+      await cap('ACE연구회 × 애플파이 · 협업 로고');
+      if (await t.locator('#gate a[target="_blank"], #gate #openResources').count()) throw Error('홈에 별도 홍보 버튼이 남음');
+      const brand = t.getByRole('button', { name: 'ACE연구회 × 애플파이', exact: true });
+      if (await brand.locator('svg:visible').count() !== 2) throw Error('협업 로고 누락');
+      await press(brand);
+      const menu = t.locator('#piMenu[open]');
+      await menu.waitFor();
+      const links = await menu.locator('a[target="_blank"]').evaluateAll(els => els.map(a => a.href));
+      const destinations = [
+        'https://classddok.com/', 'https://www.instagram.com/ace_teachers/',
+        'https://www.instagram.com/eduplay_pi/', 'https://eduplaypi.notion.site/?v=173ea775143b8175a7d0000c49e5b9c3',
+      ];
+      if (links.length !== destinations.length || links.some((url, i) => url !== destinations[i])) throw Error('연구회 링크 주소 또는 순서 불일치');
+      await press(menu.locator('summary'));
+      await menu.locator('details[open] .preview').waitFor();
+      await t.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
+    }
     await cap('교사 화면: 새 방 만들기');
     await t.locator('#roomName').fill('설원 3반');
     await press(t.locator('#createRoom'));

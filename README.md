@@ -6,6 +6,7 @@
 - 교사 화면: https://arthong1.github.io/shakingrun/
 - 학생 폰: https://arthong1.github.io/shakingrun/s.html
 - 데모(가상 선수 24명): https://arthong1.github.io/shakingrun/?demo
+- 로고 없는 판: https://arthong1.github.io/shakingrun/class/ (같은 코드로 빌드하고 협업 로고와 소개 창만 뺀다. `index.html`의 `<!-- brand -->` 구간과 `vite.config.js`의 `PLAIN` 참고)
 
 ## 수업 진행
 1. PC에서 방 이름(선택)을 적고 **선생님 방 만들기**를 누른다. 로그인은 필요 없다.
@@ -26,6 +27,7 @@ npm test           # 점수·게임 규칙·QR·네트워크 검사
 PORT=5497 npm run relay  # 로컬 타자 40인 검사용 (별도 터미널)
 npm run e2e -- local     # 개발 서버에서 6경기 (타자만: npm run e2e -- local typing)
 npm run e2e              # 공개판에서 6경기
-npm run build      # dist/index.html, dist/s.html, dist/assets/ (학생용 코드와 경주 3D 모듈 포함)
+npm run e2e -- https://arthong1.github.io/shakingrun/class/   # 로고 없는 판
+npm run build      # dist/index.html, dist/s.html, dist/assets/, dist/class/ (학생용 코드와 경주 3D 모듈 포함)
 node test/bots.mjs 1234 35   # 가상 학생 35명
 ```

@@ -21,7 +21,8 @@ function setupDialog(button) {
 }
 
 export function home({ demo, params, open, audio }) {
-  setupDialog($('piBrand'));
+  const brand = $('piBrand'); // 로고 없는 판에는 없다
+  if (brand) setupDialog(brand);
   setupDialog($('lbGuide'));
   const form = $('createForm'), resume = $('resumeRoom'), status = $('homeStatus');
   if (demo) {
@@ -72,7 +73,7 @@ export function home({ demo, params, open, audio }) {
   async function start(previous) {
     if (busy) return;
     busy = true;
-    $('piBrand').disabled = true;
+    if (brand) brand.disabled = true;
     audio();
     for (const el of form.elements) el.disabled = true;
     try {
@@ -81,7 +82,7 @@ export function home({ demo, params, open, audio }) {
     } catch (error) {
       status.textContent = error.message;
       for (const el of form.elements) el.disabled = false;
-      $('piBrand').disabled = false;
+      if (brand) brand.disabled = false;
       busy = false;
     }
   }

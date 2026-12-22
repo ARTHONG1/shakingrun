@@ -222,8 +222,11 @@
 </style>
 </head>
 <body>
+<!-- brand -->
 <!-- 애플파이: 잎, 파이, 눈, EDUPLAY PI 글자까지 도형으로 작성 -->
+<!-- /brand -->
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+<!-- brand -->
   <symbol id="eduplay" viewBox="0 0 483 483">
     <path fill="#35c73e" d="M204 99Q192 -3 287 0Q293 96 204 99Z"/>
     <path fill="#fda815" d="M0 325V190Q46 98 176 77V102Q-10 152 6 325ZM293 102L300 77Q439 92 483 209V325H473Q487 146 293 102Z"/>
@@ -237,6 +240,7 @@
          M230 392V437H255 M266 437L286 392L305 437M272 423H299 M310 392L327 414L344 392M327 414V437
          M386 437V392H400C419 392 419 418 400 418H386 M430 392V437"/>
   </symbol>
+<!-- /brand -->
   <symbol id="typingIcon" viewBox="0 0 90 60">
     <g stroke-linecap="round" stroke-linejoin="round">
       <path d="M13 23H74M19 23V15H12" fill="none" stroke="#a1d6fa" stroke-width="4"/>
@@ -250,7 +254,9 @@
       <path d="M76 1L78 7L84 9L78 11L76 17L74 11L68 9L74 7Z" fill="#ffd36b"/>
     </g>
   </symbol>
+<!-- brand -->
   <symbol id="piInsta" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".5"/></symbol>
+<!-- /brand -->
   <symbol id="piBook" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></symbol>
 </svg>
 <canvas id="scene"></canvas>
@@ -448,6 +454,7 @@
 <aside id="collision" role="alert" hidden>다른 교실에서도 이 번호를 쓰고 있어요. <button id="changeCode">새 번호로 바꾸기</button></aside>
 <main id="gate">
   <div class="home">
+<!-- brand -->
     <button id="piBrand" type="button" aria-haspopup="dialog" aria-controls="piMenu">
       <span><svg class="ace" viewBox="0 0 1080 540" aria-hidden="true">
         <rect width="1080" height="540" rx="110" fill="white"/>
@@ -456,6 +463,7 @@
       <b>×</b>
       <span><svg class="pi" aria-hidden="true"><use href="#eduplay"/></svg>애플파이</span>
     </button>
+<!-- /brand -->
     <h1>흔들흔들 <strong>쉐이킹런</strong></h1>
     <p class="tagline">흔들기 · 수학 · 한글 타자로 달리는 우리 반 설원 레이스</p>
     <section class="welcome" aria-label="게임 시작">
@@ -486,6 +494,7 @@
   </div>
 </main>
 
+<!-- brand -->
 <dialog class="sheet" id="piMenu" aria-labelledby="piTitle">
   <header>
     <h2 id="piTitle">ACE연구회 × 애플파이</h2>
@@ -504,6 +513,7 @@
     <svg class="pi preview" role="img" aria-label="애플파이 EDUPLAY PI"><use href="#eduplay"/></svg>
   </details>
 </dialog>
+<!-- /brand -->
 
 <dialog class="sheet" id="resources" aria-labelledby="resourceTitle">
   <header>

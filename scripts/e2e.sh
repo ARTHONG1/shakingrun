@@ -3,6 +3,7 @@
 # 사용: ./scripts/e2e.sh          (공개판)
 #       ./scripts/e2e.sh local    (개발 서버 http://localhost:5180/)
 #       ./scripts/e2e.sh <주소>
+#       ./scripts/e2e.sh https://arthong1.github.io/shakingrun/class/   (로고 없는 판)
 set -e
 cd "${0:A:h}/.."
 S="${AGY_PLAYWRIGHT_SESSION:-shakingrun}"
@@ -33,6 +34,8 @@ for MODE in "${MODES[@]}"; do
   else
     sed -e "s#'https://arthong1.github.io/shakingrun/'#'$BASE'#" -e "s/const teamRace = false/const teamRace = $TEAM/" -e "s/const mathRace = false/const mathRace = $MATH/" test/e2e-phones.js > "$TMP"
   fi
+  # 로고 없는 판은 방과 참가 기록의 저장 이름이 다르다.
+  if [[ "$BASE" == */class/ ]]; then sed -i '' -e 's/sr_teacher/sr_teacher_class/g' -e 's/sr_me/sr_me_class/g' "$TMP"; fi
   OUT=$("$PW" -s="$S" --raw run-code --filename="$TMP")
   rm -f "$TMP"
   print -r -- "$OUT" | sed 's/\\n/\n/g; s/^"//; s/"$//'

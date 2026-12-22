@@ -11,18 +11,20 @@ if [[ -n "$(git status --porcelain -- src index.html s.html vite.config.js packa
 fi
 npm test
 npm run build
-# 교사·학생 페이지 둘 다 새 빌드와 같은 내용인지(md5) 확인한다
-SUM=$(cat dist/index.html dist/s.html | md5 -q)
+# 기본판과 로고 없는 판(class/)의 교사·학생 페이지가 모두 새 빌드와 같은지(md5) 확인한다
+PAGES=(index.html s.html class/index.html class/s.html)
+SUM=$(cd dist && cat $PAGES | md5 -q)
 git push origin HEAD:main
 REV=$(git rev-parse --short HEAD)
 echo "푸시 $REV · 배포 대기"
 for i in {1..40}; do
   sleep 6
-  LIVE=$( { curl -s "$URL?v=$REV$i"; curl -s "${URL}s.html?v=$REV$i"; } | md5 -q)
+  LIVE=$(for p in $PAGES; do curl -s "$URL$p?v=$REV$i"; done | md5 -q)
   [[ "$LIVE" == "$SUM" ]] && { echo "공개판 반영 완료 ($((i*6))초) $URL"; break; }
   (( i == 40 )) && { echo "4분 안에 반영되지 않았어요"; exit 1; }
 done
 curl -s -o /dev/null -w "학생 페이지 %{http_code}\n" "${URL}s.html"
+curl -s -o /dev/null -w "로고 없는 판 %{http_code} ${URL}class/\n" "${URL}class/"
 
 if [[ "$1" == "relay" ]]; then
   G=$(command -v gcloud || echo /Users/hongchanu/Documents/Codex/2026-10-11/new-chat/work/vertex/google-cloud-sdk/bin/gcloud)
