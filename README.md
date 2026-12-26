@@ -32,3 +32,11 @@ npm run e2e -- https://arthong1.github.io/shakingrun/class/   # 로고 없는 �
 npm run build      # dist/index.html, dist/s.html, dist/assets/, dist/class/ (학생용 코드와 경주 3D 모듈 포함)
 node test/bots.mjs 1234 35   # 가상 학생 35명
 ```
+
+
+## 마이크로비트 시험판 (로고 없음)
+
+- 교사: https://arthong1.github.io/shakingrun/microbit/ · 학생: https://arthong1.github.io/shakingrun/microbit/s.html?join=1
+- 학생 PC의 Chrome/Edge에서만 USB를 연결한다. [보드 설치·재빌드](microbit/README.md). 가속도는 학생 브라우저에서만 처리하며 기존 폰과 같은 알고리즘을 쓴다. A는 아이템, B는 대기 중 연습 기록 초기화. USB가 끊기면 다시 연결한다.
+- `npm run build` 후 `npm run preview` → `/microbit/`. Vite에서 시험판에만 `/* mb */` 블록과 설치 안내를 포함한다. 기존 두 판과 방·참가자 저장 키를 분리하며 서버, 방 코드 체계와 통신 규약은 같다.
+- `npm test`에 USB 단위 검사가 있다. `PORT=5497 npm run relay`와 미리보기를 띄우고 `playwright-cli run-code --filename=test/e2e-microbit.js`로 가상 USB와 폰의 혼합 경기를 확인한다. USB 권한과 센서 감도는 실물로 별도 점검한다.

@@ -4,9 +4,10 @@
   "description": "흔들흔들 달리기 - 크리스마스 설원 3D 레이스 (코드만으로 구현)",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && PAGE=s vite build && PLAIN=1 vite build && PLAIN=1 PAGE=s vite build",
+    "build": "vite build && PAGE=s vite build && PLAIN=1 vite build && PLAIN=1 PAGE=s vite build && npm run build:microbit",
+    "build:microbit": "MICROBIT=1 vite build && MICROBIT=1 PAGE=s vite build && cp microbit/shakingrun.hex microbit/LICENSES.txt dist/microbit/",
     "relay": "node relay/server.mjs",
-    "test": "node test/motion.test.mjs && node test/carols.test.mjs && node test/director.test.mjs && node test/qr.test.mjs && node test/items.test.mjs && node --test test/typing*.test.mjs test/showPlan.test.mjs test/awards.test.mjs test/highlights.test.mjs test/sequence.test.mjs test/honors.test.mjs test/quality.test.mjs test/prints.test.mjs test/math.test.mjs test/net-sim.test.mjs && node test/net.test.mjs",
+    "test": "node test/motion.test.mjs && node test/carols.test.mjs && node test/director.test.mjs && node test/qr.test.mjs && node test/items.test.mjs && node --test test/microbit.test.mjs test/typing*.test.mjs test/showPlan.test.mjs test/awards.test.mjs test/highlights.test.mjs test/sequence.test.mjs test/honors.test.mjs test/quality.test.mjs test/prints.test.mjs test/math.test.mjs test/net-sim.test.mjs && node test/net.test.mjs",
     "preview": "vite preview --port 5181",
     "e2e": "./scripts/e2e.sh",
     "deploy": "./scripts/deploy.sh"

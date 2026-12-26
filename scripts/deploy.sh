@@ -6,13 +6,13 @@ set -e
 cd "${0:A:h}/.."
 URL=https://arthong1.github.io/shakingrun/
 
-if [[ -n "$(git status --porcelain -- src index.html s.html vite.config.js package.json)" ]]; then
+if [[ -n "$(git status --porcelain -- src microbit index.html s.html vite.config.js package.json)" ]]; then
   echo "커밋하지 않은 변경이 있어요. 먼저 커밋하세요."; git status --short; exit 1
 fi
 npm test
 npm run build
-# 기본판과 로고 없는 판(class/)의 교사·학생 페이지가 모두 새 빌드와 같은지(md5) 확인한다
-PAGES=(index.html s.html class/index.html class/s.html)
+# 기본판, class/, microbit/의 교사·학생 페이지와 보드 프로그램이 모두 새 빌드와 같은지(md5) 확인한다
+PAGES=(index.html s.html class/index.html class/s.html microbit/index.html microbit/s.html microbit/shakingrun.hex microbit/LICENSES.txt)
 SUM=$(cd dist && cat $PAGES | md5 -q)
 git push origin HEAD:main
 REV=$(git rev-parse --short HEAD)

@@ -62,10 +62,15 @@ const quiz = mathPhone(
   bytes => link.publish(P.topicUp(me.room), bytes),
   () => items.multiplier,
 );
+/* mb */import { boardControls } from './microbit/controls.js';
+const board = import.meta.env && boardControls({ hit, stopPhone: stopMotion, resetPhone: () => counter.reset() });
+function syncBoard() { board?.update(!typing && !math, !!me, st, me?.round); }
+/* endmb */
 function setMode(config, type = null) {
   const same = !!typing === !!type && (math === config || (math != null && config != null));
   typing = type;
   math = config;
+/* mb */  syncBoard(); /* endmb */
   if (same) return;
   quiz.reset(); chase?.reset();
   stopMotion();
@@ -249,6 +254,7 @@ function clearItems() {
   document.body.classList.remove('fever');
 }
 function clearPlay() {
+/* mb */  board?.close(); board?.update(true, false, 0); /* endmb */
   keyboard?.destroy(); keyboard = null;
   $('me').textContent = $('netT').textContent = '';
   clearItems(); stopMotion(); quiz.reset(); chase?.reset();
@@ -390,13 +396,16 @@ function recv(b) {
 }
 
 function draw() {
+/* mb */  syncBoard(); /* endmb */
   if (typing || math !== null) {
     $('vPlay').classList.add('finding');
     $('msg').textContent = '입장하는 중…';
     return;
   }
+/* mb */  if (!board?.active) { /* endmb */
   if (!motionOn && !needPerm) listenMotion();
   $('bMotion').hidden = !needPerm;
+/* mb */  } /* endmb */
   drawClock();
   $('big').textContent = me.raw;
 }
@@ -450,6 +459,7 @@ function tick() {
 const counter = new ShakeCounter();
 let motionOn = false, motionTimer, needPerm = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
 async function askMotion() {
+/* mb */  if (board?.active) return; /* endmb */
   if (!me || typing || math !== null || !needPerm || !freshState()) return;
   try { if ((await DeviceMotionEvent.requestPermission()) === 'granted') { needPerm = false; listenMotion(); } } catch {}
   $('bMotion').hidden = !me || !!typing || math !== null || !needPerm;
@@ -458,6 +468,7 @@ $('bMotion').onclick = askMotion;
 // iOS는 새로고침마다 권한을 다시 물어야 하므로, 화면 어디를 눌러도 한 번 요청한다
 addEventListener('pointerup', (e) => { if (needPerm && me && !e.target.closest('button')) askMotion(); });
 function listenMotion() {
+/* mb */  if (board?.active) return; /* endmb */
   if (motionOn || !me || typing || math !== null) return;
   motionOn = true;
   addEventListener('devicemotion', onMotion);

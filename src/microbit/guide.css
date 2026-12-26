@@ -1,0 +1,26 @@
+#mbGuide { box-sizing:border-box; width:min(440px,93vw); max-height:88dvh; overflow:auto; margin:auto; padding:22px; border-radius:22px; background:linear-gradient(145deg,#1c3c68,#0c1e3c); color:#f4faff; border:1px solid #b8dbff66; box-shadow:0 16px 64px #020d24aa; font:500 15px/1.6 system-ui,sans-serif; text-align:left; word-break:keep-all; }
+#mbGuide::backdrop { background:#030d24be; }
+#mbGuide header, #mbGuide .mbDownload, .mbActions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#mbGuide h2 { font-size:20px; margin:0; letter-spacing:-.04em; }
+#mbGuide p { margin:12px 0; color:#d5e9ff; }
+#mbGuide form::before { display:none; }
+#mbGuide button, #mbPanel button { background:#d5eaff17; border:1px solid #c0ddff40; border-radius:12px; color:#eff6ff; font:bold 14px system-ui; padding:10px; cursor:pointer; box-shadow:none; }
+#mbGuide button { width:36px; height:36px; font-size:22px; padding:0; }
+#mbGuide .mbDownload, #mbPanel #mbConnect { color:#073648; background:#90f3da; text-decoration:none; border-radius:12px; font-weight:850; }
+#mbGuide .mbDownload { padding:12px 14px; }
+#mbGuide ol { margin:16px 0; padding-left:24px; }
+#mbGuide li { margin:8px 0; }
+#mbGuide li::marker, #mbGuide b, #mbGuide summary { color:#90f3da; font-weight:800; cursor:inherit; }
+#mbGuide em { color:#ffdd99; font-style:normal; }
+#mbGuide summary { cursor:pointer; }
+#mbGuide .mbLicense { display:inline-block; margin-top:12px; color:#bdcff0; font-size:13px; }
+#mbPanel { flex:none; background:#051634b8; border:1px solid #abd9ff45; border-radius:18px; padding:12px; }
+#mbPanel #mbConnect { flex:1; }
+#mbPanel #mbConnect:disabled { opacity:.7; cursor:wait; }
+#mbPanel[data-state=ready] #mbConnect { background:#224664; color:white; }
+#mbStatus { color:#ffe0a1; font:600 13px/1.4 system-ui; margin-top:9px; }
+#mbPanel[data-state=ready] #mbStatus { color:#94ffe7; }
+#mbPanel[data-state=ready] #mbStatus::before { content:'● '; }
+#mbPanel button:hover, #mbGuide a:hover { filter:brightness(1.12); }
+#createForm .mbHelp { color:#a4ffeb; border-color:#82eed787; background:#68e2ce12; font-size:15px; padding:11px; }
+@media (max-width:550px), (max-height:600px) { #mbPanel { padding:7px; } .mbActions { flex-wrap:wrap; gap:4px; } #mbPanel button { padding:7px; font-size:12px; } #mbStatus { margin-top:5px; font-size:12px; } }
